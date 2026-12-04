@@ -1,0 +1,11 @@
+// Cloudflare Workers の静的アセットとして dist/ を配る。Worker のコードは持たない（サーバーで動く処理が無い）。
+// デプロイは人が手元から `pnpm release` で行う（エージェントからは確認つき。.claude/settings.json の ask）。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sekigae",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+  },
+}

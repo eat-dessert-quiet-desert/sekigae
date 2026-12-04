@@ -1,0 +1,3 @@
+# rustfmt の設定。行の長さは prettier（.prettierrc.json の printWidth）と揃える。
+max_width = 120
+use_small_heuristics = "Max"

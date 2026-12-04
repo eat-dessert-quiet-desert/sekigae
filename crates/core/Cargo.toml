@@ -1,0 +1,16 @@
+[package]
+name = "sekigae-core"
+description = "交流会の卓分けを、同じ人との同卓ができるだけ少なくなるように作る"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rand = { version = "0.10", default-features = false }
+
+[dev-dependencies]
+proptest = "1"

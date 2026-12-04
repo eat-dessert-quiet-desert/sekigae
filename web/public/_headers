@@ -1,0 +1,8 @@
+# Cloudflare Workers の静的アセットが返すヘッダー。
+# 計算は端末の中だけで行い、外へ送るものは無いので、読み込み先と送り先を自分のオリジンに絞る。
+# 'wasm-unsafe-eval' は WebAssembly のコンパイルに要る（JavaScript の eval は許さない）。
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

@@ -1,0 +1,31 @@
+# Rust のワークスペース。卓分けの計算（crates/core）と、それをブラウザへ渡す口（crates/wasm）。
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/wasm"]
+
+[workspace.package]
+edition = "2024"
+# rust-toolchain.toml の版と揃える（tests/toolchain-version.test.ts）。
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+sekigae-core = { path = "crates/core" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# 卓の番号・人数は小さい整数で、u8・u16・usize の行き来が多い。上限は limits.rs で決めて検証済み。
+cast_possible_truncation = "allow"
+# 手数や回数を温度の計算のために f64 へ直す。どれも 2^52 よりずっと小さい。
+cast_precision_loss = "allow"
+module_name_repetitions = "allow"
+
+[profile.release]
+# 計算は端末のブラウザで回すので、大きさより速さを取る（それでも数十 KB に収まる）。
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

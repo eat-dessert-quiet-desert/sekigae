@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>sekigae — 交流会の次の卓分け</title>
+    <meta
+      name="description"
+      content="参加人数・卓数・回数を入れると、同じ人との同卓ができるだけ少ない卓分けを作ります。登録は要りません。"
+    />
+    <meta name="theme-color" content="#f5f5f4" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="min-h-dvh bg-stone-100 font-sans text-stone-900 antialiased">
+    <header class="mx-auto flex max-w-md items-center gap-2 px-4 pt-4 pb-3">
+      <img src="/favicon.svg" alt="" class="size-7" />
+      <h1 class="text-lg font-bold tracking-tight">sekigae</h1>
+    </header>
+    <main id="app" class="mx-auto max-w-md px-4 pb-32"></main>
+    <nav
+      id="bar"
+      class="fixed inset-x-0 bottom-0 mx-auto flex max-w-md gap-3 bg-linear-to-t from-stone-100 from-60% px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]"
+    ></nav>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,2 @@
+# .gitignore に書いたものは prettier が既定で読む。ここには追跡しているが整形しないものだけを書く。
+pnpm-lock.yaml

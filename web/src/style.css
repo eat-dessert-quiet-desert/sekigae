@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+/* 共有の結果などを短く知らせる帯。data-shown の間だけ出す。 */
+#toast {
+  @apply pointer-events-none fixed inset-x-0 bottom-28 mx-auto w-fit translate-y-2 rounded-full bg-stone-900 px-4 py-2 text-sm text-white opacity-0 transition;
+}
+#toast[data-shown] {
+  @apply translate-y-0 opacity-100;
+}
