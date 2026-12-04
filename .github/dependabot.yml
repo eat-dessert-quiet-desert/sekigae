@@ -1,0 +1,30 @@
+# Dependabot の version updates。security updates はリポジトリの設定で別に有効にしてある。
+# PR はすべて main 向けに届き、CI の quality-gate を通ったものだけがマージできる。
+# minor と patch は1本の PR にまとめ、major は依存ごとに別の PR にする（壊れたときに原因を絞るため）。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # wasm-bindgen を上げると、CI は Cargo.lock の版の CLI を入れ直す。手元は scripts/build-wasm.sh が入れ方を出す。
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # actions は commit SHA で固定しているので、知らせてもらわないと古いまま残る。
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup]
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

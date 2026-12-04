@@ -1,0 +1,17 @@
+[package]
+name = "sekigae-wasm"
+description = "sekigae-core をブラウザ（WebAssembly）から呼ぶ口"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sekigae-core.workspace = true
+wasm-bindgen = "0.2"
+
+[lints]
+workspace = true

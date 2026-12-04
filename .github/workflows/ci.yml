@@ -1,0 +1,92 @@
+name: CI
+
+# main を向く PR で品質ゲートを回す。作業ブランチはすべて main へ直接 PR する。
+#
+# 【重要】main への push（マージ後）では回さない。`push:` を足さないこと。
+#   ブランチ保護で「最新の main に追従していること（strict）」を必須にしているので、
+#   PR で確かめた木と、マージ後の main の木は同じになる。strict を外すなら、push で回す設定とセットにする。
+#
+# 【重要】draft の PR でも回す。`if: draft == false` で飛ばさないこと。
+#   public リポジトリなので標準のランナーは無料で、節約する理由が無い。
+#   飛ばすとジョブが skipped になり、GitHub は skipped の必須チェックを成功として扱う。
+#
+# 【重要】ブランチ保護の必須チェックは `quality-gate` の1本だけ。
+#   工程を足すときは、ジョブを増やさず `pnpm gate` の中に足す。ジョブ名を必須チェックへ並べると、
+#   足すたびに GitHub 側の登録を張り替えることになり、忘れたときに「必須が外れて素通り」へ静かに変わる。
+#   ジョブを割る目安: 1ジョブが10分を超えたら、その時点の実測でまとめ役を置いて割り直す。
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gate:
+    name: quality-gate
+    runs-on: ubuntu-latest
+    # 既定は360分。ハングがそのまま続かないよう打ち切る。
+    timeout-minutes: 20
+    steps:
+      # 作業ブランチ名は `<種類>/<issue 番号>-<英小文字の短い名前>`。PR と issue を名前だけで結び付けるため。
+      # ブランチ名は式のまま run: へ埋め込まず env 経由で渡す。式はシェルが動く前のテキスト置換なので、
+      # 直に埋め込むとブランチ名の中のメタ文字がコマンドとして解釈される。式の中の文字列はシングルクォートだけ。
+      - name: 作業ブランチ名に issue 番号があること
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [[ "$HEAD_REF" =~ ^(feat|fix|chore|docs|refactor|test)/[0-9]+-[a-z0-9-]+$ || "$HEAD_REF" == dependabot/* ]]; then
+            echo "OK: $HEAD_REF"
+          else
+            echo "::error::作業ブランチ名は <feat|fix|chore|docs|refactor|test>/<issue 番号>-<英小文字の短い名前> にしてください（$HEAD_REF）。"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      # Rust の版は rust-toolchain.toml が決める（ここに版を書かない）。ランナーの rustup が読んで入れる。
+      - name: Rust を入れる
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: wasm-bindgen の版（Cargo.lock から）
+        id: wasm-bindgen
+        run: echo "version=$(bash scripts/lib/wasm-bindgen-version.sh)" >> "$GITHUB_OUTPUT"
+
+      # crates.io の依存と、Rust のビルドの出力（target/。wasm は target/wasm）を持ち越す。
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      # wasm-bindgen の CLI は Cargo.lock と同じ版でないと出力を読めない。版ごとに組んだものを持ち越す。
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: wasm-bindgen-cache
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ steps.wasm-bindgen.outputs.version }}
+
+      - name: wasm-bindgen の CLI を入れる
+        if: steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
+        env:
+          WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen.outputs.version }}
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+
+      - name: 品質ゲート
+        run: pnpm gate

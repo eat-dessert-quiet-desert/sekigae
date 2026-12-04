@@ -1,0 +1,13 @@
+# .claude/settings.json の Bash の deny / ask を Codex の規則へ写したもの（deny → forbidden・ask → prompt）。
+# 真実源は settings.json。足したらここにも写す（漏れは tests/agent/codex.test.ts が落とす）。
+# 途中に `*` が入るもの（gh api …/pulls/*/merge・--delete-last）は先頭一致で書けないので写さず、フックが止める。
+
+prefix_rule(pattern = ["gh", "pr", "merge"], decision = "forbidden", justification = "マージは人が行う（CLAUDE.md「ブランチと PR」）")
+prefix_rule(pattern = ["gh", "issue", "delete"], decision = "forbidden", justification = "取り消せない")
+prefix_rule(pattern = ["gh", "repo", "delete"], decision = "forbidden", justification = "取り消せない")
+prefix_rule(pattern = ["gh", "release", "delete"], decision = "forbidden", justification = "取り消せない")
+prefix_rule(pattern = ["gh", "repo", "edit"], decision = "prompt", justification = "public リポジトリの設定を変える。docs/github-settings.md と一緒に人が判断する")
+prefix_rule(pattern = ["pnpm", "release"], decision = "prompt", justification = "公開先の Cloudflare へ出す。人がその場で決める")
+prefix_rule(pattern = ["pnpm", "run", "release"], decision = "prompt", justification = "公開先の Cloudflare へ出す。人がその場で決める")
+prefix_rule(pattern = ["pnpm", "exec", "wrangler", "deploy"], decision = "prompt", justification = "公開先の Cloudflare へ出す。人がその場で決める")
+prefix_rule(pattern = ["wrangler", "deploy"], decision = "prompt", justification = "公開先の Cloudflare へ出す。人がその場で決める")

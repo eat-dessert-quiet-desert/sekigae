@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(pnpm install *)",
+      "Bash(pnpm test *)",
+      "Bash(pnpm test:shell *)",
+      "Bash(pnpm lint *)",
+      "Bash(pnpm format *)",
+      "Bash(pnpm format:check *)",
+      "Bash(pnpm typecheck *)",
+      "Bash(pnpm gate *)",
+      "Bash(pnpm dev:stop *)",
+      "Bash(pnpm wt:new *)",
+      "Bash(pnpm wt:setup *)",
+      "Bash(pnpm wt:prune --dry-run *)",
+      "Bash(pnpm build *)",
+      "Bash(pnpm build:wasm *)",
+      "Bash(pnpm test:web *)",
+      "Bash(pnpm compare *)",
+      "Bash(cargo test *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo build *)",
+      "Bash(git worktree list *)",
+      "Bash(gh issue create *)",
+      "Bash(gh issue edit *)",
+      "Bash(gh issue comment *)",
+      "Bash(gh issue close *)",
+      "Bash(gh issue reopen *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr edit *)",
+      "Bash(gh pr comment *)",
+      "Bash(gh api repos/:owner/:repo/issues/*/sub_issues *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.production)",
+      "Read(./.playwright-mcp/**)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api repos/:owner/:repo/pulls/*/merge *)",
+      "Bash(gh issue comment * --delete-last*)",
+      "Bash(gh pr comment * --delete-last*)",
+      "Bash(gh issue delete *)",
+      "Bash(gh repo delete *)",
+      "Bash(gh release delete *)"
+    ],
+    "ask": [
+      "Bash(gh repo edit *)",
+      "Bash(pnpm release *)",
+      "Bash(pnpm run release *)",
+      "Bash(pnpm exec wrangler deploy *)",
+      "Bash(wrangler deploy *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Glob",
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" pre-tool-use.ts" }]
+      }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${SHELL:-/bin/sh}\" -c 'exec \"$CLAUDE_PROJECT_DIR/scripts/worktree/create.sh\"'",
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${SHELL:-/bin/sh}\" -c 'exec \"$CLAUDE_PROJECT_DIR/scripts/worktree/remove.sh\"'",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

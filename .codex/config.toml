@@ -1,0 +1,23 @@
+# Codex だけに効かせる設定。
+#
+# Claude Code と共通の指示・規約・skill・権限・hook は `CLAUDE.md`（`AGENTS.md` はそのシンボリックリンク）と
+# `.claude/` が持ち、Codex へは次で渡している（経緯と制約は docs/agents.md）:
+#   skill → `.agents/skills`（`.claude/skills` へのシンボリックリンク）
+#   Bash の deny / ask → `.codex/rules/claude-permissions.rules`（真実源は `.claude/settings.json`。突き合わせはテスト）
+#   hook → `.codex/hooks.json` → `.codex/hooks/claude-hooks.sh` が `.claude/settings.json` の hooks を流す
+# ここに置くのは、Claude Code 向けの書き方を Codex で読み替えるための指示だけ（Claude Code には載らない）。
+
+developer_instructions = '''
+このリポジトリの指示（AGENTS.md）と skill は Claude Code 向けに書かれている。Codex では次のように読み替えて、同じように従う。
+
+- 「Claude」「エージェント」とあるのは Codex 自身のこと。「エージェントからは〜できない」は Codex にも当てはまる。
+- skill（「skill `start`」など）は `.agents/skills` に Codex の skill として載っている。名前が出たら、その SKILL.md を開いて従う。
+- Claude Code の道具の読み替え:
+  - `EnterWorktree`（`name` を渡して作って入る）→ `pnpm wt:new <名前>` で作り、標準出力に出た絶対パスを以降の作業ディレクトリにする。`git worktree add` を直に叩かない・Codex アプリの worktree 機能では作らない（依存と git のフックが揃わない）。
+  - `ExitWorktree` で消す → 本体のクローンへ移って `pnpm wt:rm <名前>`（worktree の中からは断る。中でプロセスが動いていれば消さずに PID を出すので、`pnpm dev:stop` してからやり直す）。
+  - `Agent` / `Explore`（サブエージェント）→ Codex のサブエージェント。使えなければ自分で調べる。skill `delegate` の「Codex へ出す」は、Codex 自身が読んでいるときは入れ子にせず Codex のサブエージェントを使う。
+  - `run_in_background` → 終わらないコマンド（dev サーバーなど）は裏で立てて、終わったら `pnpm dev:stop` で自分の分だけ止める。
+  - skill `verify-ui` の Playwright MCP（`browser_*`）→ Codex に同じ MCP があれば同じ手順で使う。無ければ画面は押さず、PR の「確かめていないこと」に書く。
+- `.claude/settings.json` の deny / ask と hook は Codex にも効かせてある。止められたら回避策を探さず、理由に従う（必要なら人に頼む）。
+- `.claude/rules/*.md`（触るパスごとの規約）は hook がファイルを触った時点で載せる。編集するファイルの規約がまだ載っていなければ、そのパスに当たる `paths:` を持つ規約を自分で開いて読む。
+'''

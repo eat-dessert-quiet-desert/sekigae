@@ -1,0 +1,2 @@
+# 全 worktree で共有している git stash に退避を積まないよう --no-stash（docs/testing.md「決めたこと」）。
+pnpm exec lint-staged --no-stash

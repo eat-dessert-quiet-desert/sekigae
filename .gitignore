@@ -1,0 +1,31 @@
+# 依存とビルドの出力
+node_modules/
+dist/
+target/
+# 計算を WebAssembly に組んだ出力（scripts/build-wasm.sh が出す）
+web/src/wasm/
+.wrangler/
+*.tsbuildinfo
+
+# 手元の秘密と環境ごとの値（いまは使っていない。使うなら雛形は .env.example）
+.env
+.env.*
+!.env.example
+
+# 個人のメモと使い捨てのスクリプト・画面の撮影（コミットしない）
+/scratch/
+
+# エージェントの手元の設定と、タスクごとの worktree・ブラウザ操作の記録
+.claude/settings.local.json
+.claude/worktrees/
+.playwright-mcp/
+
+# エディタと OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# テストの出力
+test-results/
+playwright-report/

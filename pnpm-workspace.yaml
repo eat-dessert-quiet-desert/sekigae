@@ -1,0 +1,6 @@
+# 入れてから install のスクリプトを走らせてよい依存（それ以外のスクリプトは走らせない）。
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+# 公開されて1日（分で書く）たっていない版は入れない。乗っ取られた版が公開直後に取り下げられる時間を待つ。
+minimumReleaseAge: 1440

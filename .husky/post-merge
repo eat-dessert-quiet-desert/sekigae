@@ -1,0 +1,23 @@
+# pull / merge のあと、マージ済みの PR の worktree とローカルのブランチを片づける（`pnpm wt:prune` と同じ）。
+# 走るのはメインの作業場所だけ。worktree の中の pull では、自分の足元を消しに行かないよう何もしない
+# （git-dir と git-common-dir が違えば worktree の中）。
+# 片づけは**裏で走らせ、pull はすぐ終える**。同期で流すと VS Code の同期ボタンが片づけ（GitHub への
+# 問い合わせ・worktree の削除）の終わりまで待機中のままになる。片づけは pull のついでで、待つ理由が無い。
+# 標準入出力を全部付け替えないと、git（と VS Code）がパイプが閉じるのを待ち続けて結局同期になる。
+# HUP を無視するのは、端末で pull してすぐ閉じても片づけを途中で落とさないため。
+# 経過は git の共通ディレクトリの wt-prune.log に残す（GUI の pull では hook の出力が見えない）。
+# 片づけは利用者のシェル（$SHELL -c）経由で起こす。GUI の VS Code はホームで環境を取り込むので、
+# ディレクトリで gh のアカウントを切り替える設定（~/.zshenv の GH_CONFIG_DIR など）がそのままでは効かず、
+# gh が未ログイン扱いになって何も片づけない。シェルを通せば、その設定が書いてある1箇所だけで済む。
+# 1回だけ飛ばす: SKIP_WT_PRUNE=1 git pull
+# husky は `sh -e` で呼ぶので POSIX sh で書く。
+[ -z "${CI:-}" ] || exit 0
+[ -z "${SKIP_WT_PRUNE:-}" ] || exit 0
+common="$(git rev-parse --path-format=absolute --git-common-dir)"
+[ "$(git rev-parse --path-format=absolute --git-dir)" = "$common" ] || exit 0
+(
+  trap '' HUP
+  echo "post-merge: $(date '+%Y-%m-%d %H:%M:%S') に片づけを始めた"
+  "${SHELL:-/bin/sh}" -c 'exec bash scripts/worktree/prune.sh' || echo "post-merge: 片づけに失敗した。あとで pnpm wt:prune を流す"
+) >"$common/wt-prune.log" 2>&1 </dev/null &
+exit 0

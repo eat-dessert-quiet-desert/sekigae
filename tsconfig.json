@@ -1,0 +1,34 @@
+{
+  // リポジトリの道具（エージェントのフック・スクリプト・テスト）と、根の設定ファイルの型検査。画面は web/tsconfig.json が見る。
+  // TypeScript は 6.0 に留める（7.0 には従来の JS API が無く、typescript-eslint と走査テストの土台が動かない）。
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", ".claude/hooks/**/*.ts"],
+  "exclude": [
+    "node_modules",
+    "web",
+    "crates",
+    "target",
+    "dist",
+    ".wrangler",
+    ".claude/worktrees",
+    ".playwright-mcp",
+    "scratch",
+    "test-results",
+    "playwright-report",
+    ".idea",
+    ".vscode"
+  ]
+}

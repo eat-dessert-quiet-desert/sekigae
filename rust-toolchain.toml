@@ -1,0 +1,7 @@
+# Rust の版の真実源。手元・worktree・CI が同じ版で組む（マシンに入っている版で結果を変えない）。
+# 上げるときは Cargo.toml の rust-version も揃える（tests/toolchain-version.test.ts が食い違いを落とす）。
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

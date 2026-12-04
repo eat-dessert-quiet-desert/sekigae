@@ -1,0 +1,2 @@
+# push の前に CI と同じ品質ゲートを回す（中身は scripts/gate.sh）。husky は sh で呼ぶので bash を明示する。
+bash scripts/gate.sh
