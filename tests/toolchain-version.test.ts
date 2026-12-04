@@ -41,4 +41,26 @@ describe("道具の版", () => {
     expect(readSource(".nvmrc").trim()).toBe(major);
     expect(pkg.engines.node).toBe(`>=${major} <${Number(major) + 1}`);
   });
+
+  it("版を留めている npm の依存は、Dependabot のメジャー更新から外してある", () => {
+    const pkg = JSON.parse(readSource("package.json")) as {
+      devEngines: { runtime: { version: string } };
+      devDependencies: Record<string, string>;
+    };
+    // @types/node は Node の版に、typescript は 6.0（docs/testing.md「決めたこと」）に留める。
+    const nodeMajor = pkg.devEngines.runtime.version.split(".")[0];
+    expect(pkg.devDependencies["@types/node"]).toMatch(new RegExp(`^\\^${nodeMajor}\\.`));
+    expect(pkg.devDependencies["typescript"]).toMatch(/^~6\.0\./);
+
+    const npm = readSource(".github/dependabot.yml")
+      .split(/^ {2}- package-ecosystem: /m)
+      .find((s) => s.startsWith("npm"));
+    for (const name of ["@types/node", "typescript"]) {
+      expect(npm, name).toMatch(
+        new RegExp(
+          `- dependency-name: "${name.replace("/", "\\/")}"\\n\\s+update-types: \\["version-update:semver-major"\\]`,
+        ),
+      );
+    }
+  });
 });
