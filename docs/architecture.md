@@ -54,16 +54,18 @@
 
 ### 公開先のアカウントを明示する
 
-`pnpm release`（`scripts/release.sh`）は、次の2つが手元の環境変数に無ければ、ビルドもせずに止まる。
+`pnpm release`（`scripts/release.sh`）は、公開先のアカウント ID が無ければ、ビルドもせずに止まる。
 
-| 環境変数                | 中身                                                                                          |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID` | 公開先のアカウント ID（Cloudflare のダッシュボードの Workers の画面にある）                   |
-| `CLOUDFLARE_API_TOKEN`  | そのアカウントで Workers を編集できる API トークン（「Edit Cloudflare Workers」の雛形で作る） |
+| 名前                    | 要るか | 中身                                                                                          |
+| ----------------------- | ------ | --------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID` | 必須   | 公開先のアカウント ID（Cloudflare のダッシュボードの Workers の画面にある）                   |
+| `CLOUDFLARE_API_TOKEN`  | 任意   | そのアカウントで Workers を編集できる API トークン（「Edit Cloudflare Workers」の雛形で作る） |
 
-- `wrangler login` のログインには頼らない。wrangler はログインしているアカウントへ確認なしで公開するので、アカウントを複数持っていると別のアカウントへ出てしまう（実際に一度起きた）。wrangler にはログインを複数持って切り替える仕組みが無い。
-- 環境変数があれば、wrangler はログインより API トークンを優先する。
-- どちらもリポジトリに書かない（`wrangler.jsonc` に `account_id` を書かない）。このフォルダでだけ効くシェルの設定などに置く。エージェントにも値を出力させない。
+- 置き場は、シェルの環境変数か、頂点の `.env`・`.env.local`（gitignore 済み。雛形は `.env.example`）。wrangler 自身もこの2つを読む。同じ名前ならシェルの環境変数が勝ち、`.env.local` が `.env` に勝つ。`release.sh` も Node の `--env-file` で同じ順に読んで、有無だけを見る。
+- アカウント ID を明示しないと、wrangler はログインしているアカウントへ確認なしで公開する。アカウントを複数持っていると別のアカウントへ出てしまう（実際に一度起きた）。
+- 明示すれば、wrangler はその ID をそのまま API の宛先（`/accounts/<ID>/workers/scripts/<名前>`）に入れる。ログインやトークンでそのアカウントを使えなければ API が断り、wrangler は止まる。ほかのアカウントを選び直す処理は、ID が無いときにしか通らない（wrangler 4.171 の `getActiveAccountId`・`getOrSelectAccountId` で確かめた）。だからトークンは必須にしない。
+- 認証は、`CLOUDFLARE_API_TOKEN` があればそれ、無ければ wrangler のログイン。ログインはフォルダに紐づけたプロファイル（`wrangler auth activate`。experimental）を使える。トークンがあると、ログインより優先される。
+- `wrangler.jsonc` に `account_id` を書かない（コミットされる。書くと環境変数より優先もされる）。値はリポジトリに書かず、エージェントにも出力させない。
 
 ## 選定の台帳
 
