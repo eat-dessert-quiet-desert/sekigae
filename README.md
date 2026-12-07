@@ -28,7 +28,7 @@
 pnpm install
 cargo install wasm-bindgen-cli --version "$(bash scripts/lib/wasm-bindgen-version.sh)" --locked
 pnpm dev        # 出た URL をスマホの幅で開く
-pnpm gate       # push の前と CI で回る品質ゲート
+pnpm gate       # CI と同じ品質ゲート（手元では任意）
 ```
 
 構成と選んだ理由は [docs/architecture.md](docs/architecture.md)、そのほかの文書は [docs/README.md](docs/README.md) の索引から。

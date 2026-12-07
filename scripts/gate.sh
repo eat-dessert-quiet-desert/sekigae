@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 品質ゲート。push の前（.husky/pre-push）・手で叩くとき（pnpm gate）・CI（.github/workflows/ci.yml）が同じこれを回す。
+# 品質ゲート。CI（.github/workflows/ci.yml）と手で叩くとき（pnpm gate。任意）が同じこれを回す。
 # 入口を1本にしているのは、CI と手元で工程がずれないようにするため。工程を足すときはここに足す。
 #
 # ## レーン（並列）
@@ -29,12 +29,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-# git のフックとして呼ばれると、git が GIT_DIR などを env に入れる（worktree では必ず入る）。残したまま
-# テストを回すと、テストが一時ディレクトリで叩く git がこのリポジトリに当たる。
-# shellcheck disable=SC2046
-unset $(git rev-parse --local-env-vars)
-
-# devEngines.runtime で入れた Node（.nvmrc と同じメジャー）を先に使う。husky からは素のシェルの PATH で呼ばれるため。
+# devEngines.runtime で入れた Node（.nvmrc と同じメジャー）を先に使う。
 export PATH="$PWD/node_modules/.bin:$PATH"
 . scripts/lib/gate-node.sh
 check_node_major .nvmrc || exit 1

@@ -1,8 +1,10 @@
 /**
- * 品質ゲートの入口が1本で、CI・push の前・手で叩くときが同じ工程を回すことを固定する（docs/testing.md）。
+ * 品質ゲートの入口が1本で、CI と手で叩くときが同じ工程を回すことを固定する（docs/testing.md）。
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readSource } from "./lib/sources.ts";
+import { readSource, REPO_ROOT } from "./lib/sources.ts";
 
 /** ゲートが回す工程。CI と手元で同じ。足すときは scripts/gate.sh とここを一緒に直す。 */
 const STEPS = [
@@ -45,8 +47,8 @@ describe("品質ゲートの入口", () => {
     expect(check).toBeLessThan(gate.search(/^\s*step /m));
   });
 
-  it("push の前のフックは gate.sh を呼ぶ1行だけ、commit の前は lint-staged だけ", () => {
-    expect(commandLines(".husky/pre-push")).toEqual(["bash scripts/gate.sh"]);
+  it("push の前のフックは置かず（ゲートは CI と手で叩くとき）、commit の前は lint-staged だけ", () => {
+    expect(existsSync(join(REPO_ROOT, ".husky", "pre-push"))).toBe(false);
     expect(commandLines(".husky/pre-commit")).toEqual(["pnpm exec lint-staged --no-stash"]);
   });
 

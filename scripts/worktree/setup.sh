@@ -3,7 +3,7 @@
 # worktree を**使える状態にする**。`pnpm wt:setup [<worktree のパス>]`。冪等。
 #
 #   1. `pnpm install --frozen-lockfile`（Node は package.json の devEngines.runtime で入る。husky が git のフックを用意する）
-#   2. git のフック（push 前の品質ゲート）がこの worktree で動くことを確かめる
+#   2. git のフック（コミット前の lint-staged）がこの worktree で動くことを確かめる
 #   3. `cargo fetch --locked`（Rust の版は rust-toolchain.toml が決め、無ければ rustup が入れる。crate はマシン共通の置き場から引く）
 #
 # create.sh から呼ぶ。フックが走らなかった worktree（手で git worktree add した）でも、これを1回流せば同じ状態になる。
@@ -36,8 +36,8 @@ case "$hooks_path" in
   /*) hooks=$hooks_path ;;
   ?*) hooks="$DIR/$hooks_path" ;;
 esac
-if [ ! -x "$hooks/pre-push" ]; then
-  say "push 前のフック（${hooks}/pre-push）が無い。\`pnpm install\` で husky が用意するはず。用意できるまで push しない"
+if [ ! -x "$hooks/pre-commit" ]; then
+  say "コミット前のフック（${hooks}/pre-commit）が無い。\`pnpm install\` で husky が用意するはず。用意できるまでコミットしない"
   exit 1
 fi
 
