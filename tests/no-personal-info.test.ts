@@ -42,7 +42,7 @@ describe("実在しうるメールアドレスをコミットしない", () => {
       "test@example.com",
       "owner@mail.example.org",
       "t@localhost",
-      "pnpm@10.33.2",
+      "pnpm@10.34.9",
       "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "@types/node",
     ]) {
