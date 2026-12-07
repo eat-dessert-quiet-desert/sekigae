@@ -41,14 +41,14 @@ ruleset `main` で持つ（旧来のブランチ保護のルールは置かな�
 
 public リポジトリで無料のものは全部入れている。
 
-| 項目                             | 値                                                                                                                                                                                |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dependabot alerts                | 有効                                                                                                                                                                              |
-| Dependabot security updates      | 有効（PR は `main` 向け）                                                                                                                                                         |
-| Dependabot version updates       | npm と cargo は週1回（minor と patch は1本にまとめ、major は依存ごと。版を留めている `@types/node`・`typescript` の major は出さない）、actions は月1回。`.github/dependabot.yml` |
-| Code scanning（CodeQL）          | 既定の設定（default setup）                                                                                                                                                       |
-| Secret scanning・push protection | 有効（public の既定）                                                                                                                                                             |
-| 脆弱性の非公開報告               | 有効                                                                                                                                                                              |
+| 項目                             | 値                                                                                                                                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dependabot alerts                | 有効                                                                                                                                                                                     |
+| Dependabot security updates      | 有効（PR は `main` 向け）                                                                                                                                                                |
+| Dependabot version updates       | npm と cargo は週1回（major・minor・patch をエコシステムごとに1本にまとめる。版を留めている `@types/node`・`typescript` の major は出さない）、actions は月1回。`.github/dependabot.yml` |
+| Code scanning（CodeQL）          | 既定の設定（default setup）                                                                                                                                                              |
+| Secret scanning・push protection | 有効（public の既定）                                                                                                                                                                    |
+| 脆弱性の非公開報告               | 有効                                                                                                                                                                                     |
 
 所有者を移すと、Secret scanning・push protection・CodeQL が外れる（#7 で起きた）。移した後はこの表と見比べて戻す。
 
