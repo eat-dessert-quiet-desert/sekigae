@@ -15,6 +15,7 @@ export default defineConfig(
     ".claude/worktrees/**",
     ".playwright-mcp/**",
     "scratch/**",
+    "personal-memos/**",
     "test-results/**",
     "playwright-report/**",
     ".idea/**",

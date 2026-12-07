@@ -47,6 +47,7 @@ const probe = (dir: string) => join(REPO_ROOT, dir, "scratch-probe.ts");
 describe("品質ゲートの除外（使い捨ての作業ディレクトリ）", () => {
   it(".gitignore から対象を拾えている", () => {
     expect(DIRS).toContain("scratch");
+    expect(DIRS).toContain("personal-memos");
     expect(DIRS).toContain(WORKTREES_DIR);
   });
 

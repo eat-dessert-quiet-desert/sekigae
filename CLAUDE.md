@@ -38,7 +38,7 @@ sekigae は、交流会の「次の卓分け」を作る道具。幹事が人数
 ## ブランチと PR
 
 - GitHub Flow。ブランチは `main` から `<種類>/<番号>-<名前>`（種類は skill `start`）で切り、PR で `main` へ squash で入れる。
-- PR は skill `pr` で出す。push すると pre-push のフックが品質ゲート（`pnpm gate`）を回す。
+- 変更したら毎回コミットし、skill `pr` で PR を出す。pre-push で `pnpm gate` が走る。
 - マージと公開（`pnpm release`）は人が押す。エージェントは PR の URL を渡して止まる。
 - コミットメッセージ・PR・issue は日本語で書く。
 

@@ -19,6 +19,7 @@ const EXCLUDE = [
   "**/node_modules/**",
   ".claude/worktrees/**",
   "scratch/**",
+  "personal-memos/**",
   "dist/**",
   "target/**",
   "test-results/**",
