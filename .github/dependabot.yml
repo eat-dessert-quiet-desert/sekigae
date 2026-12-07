@@ -1,6 +1,11 @@
 # Dependabot の version updates。security updates はリポジトリの設定で別に有効にしてある。
 # PR はすべて main 向けに届き、CI の quality-gate を通ったものだけがマージできる。
-# minor と patch は1本の PR にまとめ、major は依存ごとに別の PR にする（壊れたときに原因を絞るため）。
+# npm と cargo は、major・minor・patch をエコシステムごとに1本の PR にまとめる。
+#   なぜ: 同じエコシステムの PR はどれも同じ lockfile を書き換えるので、分けると1本マージするたびに残りが衝突し、
+#   載せ直しと CI のやり直しを待ってから順にマージし直すことになる。エコシステムが違えば lockfile も違うので、まとめるのは中だけ。
+#   落ちたら: CI のログで落ちた依存を探し、PR の本文の一覧と見比べて絞る。すぐ直せない依存は、その PR に
+#   `@dependabot ignore <依存名> major version` とコメントして外すか、groups の exclude-patterns に足して別の PR に出す。
+# security updates はこの groups の対象外で、これまでどおり依存ごとの PR として届く。
 version: 2
 updates:
   - package-ecosystem: npm
@@ -8,8 +13,8 @@ updates:
     schedule:
       interval: weekly
     groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+      all-updates:
+        update-types: [major, minor, patch]
     # 版を留めているもののメジャー更新は出さない（入れられず、更新が失敗するだけになる）。上げるときは issue で人が判断する。
     #   @types/node … Node の版（package.json の devEngines.runtime）に合わせる
     #   typescript  … 6.0 に留める。7.0 には従来の JS API が無く、typescript-eslint と走査テストの土台が動かない（docs/testing.md）
@@ -26,8 +31,8 @@ updates:
     schedule:
       interval: weekly
     groups:
-      minor-and-patch:
-        update-types: [minor, patch]
+      all-updates:
+        update-types: [major, minor, patch]
 
   # actions は commit SHA で固定しているので、知らせてもらわないと古いまま残る。
   - package-ecosystem: github-actions
