@@ -7,7 +7,7 @@ web/src/wasm/
 .wrangler/
 *.tsbuildinfo
 
-# 手元の秘密と環境ごとの値（いまは使っていない。使うなら雛形は .env.example）
+# 手元の秘密と環境ごとの値（pnpm release が読む。雛形は .env.example）
 .env
 .env.*
 !.env.example

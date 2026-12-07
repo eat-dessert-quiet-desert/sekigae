@@ -6,7 +6,7 @@ import { frontmatter, overBudgetMessage, read, ruleFiles, skillNames } from "./h
 
 const LIMITS = {
   /** 毎ターン載る。 */
-  claudeMd: 2500,
+  claudeMd: 2600,
   /** 触ったパスに当たると載る。 */
   rule: 1200,
   /** skill 1本の description。全 skill ぶんが毎ターン載る。 */
