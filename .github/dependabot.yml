@@ -10,6 +10,15 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # 版を留めているもののメジャー更新は出さない（入れられず、更新が失敗するだけになる）。上げるときは issue で人が判断する。
+    #   @types/node … Node の版（package.json の devEngines.runtime）に合わせる
+    #   typescript  … 6.0 に留める。7.0 には従来の JS API が無く、typescript-eslint と走査テストの土台が動かない（docs/testing.md）
+    # 対応は tests/toolchain-version.test.ts が固定する。
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   # wasm-bindgen を上げると、CI は Cargo.lock の版の CLI を入れ直す。手元は scripts/build-wasm.sh が入れ方を出す。
   - package-ecosystem: cargo
