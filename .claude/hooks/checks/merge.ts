@@ -1,5 +1,5 @@
 /**
- * PR のマージと `main` への直接 push を、エージェントから押せないようにする。
+ * PR のマージ（merge queue へ入れることを含む）と `main` への直接 push を、エージェントから押せないようにする。
  *
  * なぜ要るか: マージしてよいかの判断（いま入れてよいか）はエージェントから見えない。
  * settings.json の deny（`Bash(gh pr merge:*)`）は先頭一致なので、`gh api …/pulls/1/merge` のように
@@ -11,7 +11,13 @@ import { gitSubcommand, verbOf } from "../lib/shell.ts";
 import type { Check } from "../lib/types.ts";
 
 const DEFAULT_BRANCH = "main";
-const API_MERGE = [/(^|\/)pulls\/[^/\s]+\/merge\b/, /mergePullRequest/, /enablePullRequestAutoMerge/, /(^|\/)merges$/];
+const API_MERGE = [
+  /(^|\/)pulls\/[^/\s]+\/merge\b/,
+  /mergePullRequest/,
+  /enablePullRequestAutoMerge/,
+  /enqueuePullRequest/,
+  /(^|\/)merges$/,
+];
 
 const REASON =
   "PR のマージと main への直接 push は、エージェントからは実行できません（取り消せず、入れてよいかの判断はエージェントから見えない）。" +

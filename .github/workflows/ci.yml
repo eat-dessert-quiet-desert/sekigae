@@ -1,10 +1,14 @@
 name: CI
 
-# main を向く PR で品質ゲートを回す。作業ブランチはすべて main へ直接 PR する。
+# main を向く PR と、merge queue に入った PR で品質ゲートを回す。作業ブランチはすべて main へ直接 PR する。
 #
 # 【重要】main への push（マージ後）では回さない。`push:` を足さないこと。
-#   ブランチ保護で「最新の main に追従していること（strict）」を必須にしているので、
-#   PR で確かめた木と、マージ後の main の木は同じになる。strict を外すなら、push で回す設定とセットにする。
+#   main へは merge queue を通してだけ入る。キューは「最新の main ＋ 前に並んだ PR ＋ この PR」の木
+#   （`gh-readonly-queue/main/…`）で `merge_group` を起こし、通った木をそのまま main へ進めるので、
+#   CI で確かめた木とマージ後の main の木は同じになる。
+#
+# 【重要】`merge_group:` を外さないこと。外すとキューの必須チェックが来ず、キューに入れた PR が止まる。
+#   `merge_group` のときは `github.event.pull_request` と `github.head_ref` が空になる。PR を前提にした式には代わりを添える。
 #
 # 【重要】draft の PR でも回す。`if: draft == false` で飛ばさないこと。
 #   public リポジトリなので標準のランナーは無料で、節約する理由が無い。
@@ -19,9 +23,12 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
 
+# merge_group では PR 番号が空なので、キューの木ごとに違う github.ref でまとめる（空のままだと全キューが1群になり、互いに打ち消す）。
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -37,7 +44,9 @@ jobs:
       # 作業ブランチ名は `<種類>/<issue 番号>-<英小文字の短い名前>`。PR と issue を名前だけで結び付けるため。
       # ブランチ名は式のまま run: へ埋め込まず env 経由で渡す。式はシェルが動く前のテキスト置換なので、
       # 直に埋め込むとブランチ名の中のメタ文字がコマンドとして解釈される。式の中の文字列はシングルクォートだけ。
+      # キューの木（gh-readonly-queue/…）には作業ブランチ名が無い。PR の時点で通ったものだけがキューに入る。
       - name: 作業ブランチ名に issue 番号があること
+        if: github.event_name == 'pull_request'
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: |

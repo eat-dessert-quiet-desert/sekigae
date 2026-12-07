@@ -48,6 +48,8 @@ const MUST_DENY: readonly Case[] = [
   { input: "gh api -X PUT repos/o/r/pulls/12/merge" },
   { input: "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" },
   { input: "gh api -X POST repos/o/r/merges -f base=main -f head=x" },
+  { input: "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'" },
+  { input: "gh pr merge 12 --auto --squash" },
   { input: "pnpm gate && gh pr merge 12" },
   { input: "echo $(gh pr merge 12)" },
   { input: "bash -c 'gh pr merge 12'" },
