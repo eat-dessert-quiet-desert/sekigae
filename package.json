@@ -20,7 +20,7 @@
     "build:wasm": "bash scripts/build-wasm.sh",
     "build": "bash scripts/build-wasm.sh && vite build",
     "preview": "vite preview",
-    "release": "pnpm run build && wrangler deploy",
+    "release": "bash scripts/release.sh",
     "compare": "cargo run --release --quiet -p sekigae-core --example compare",
     "typecheck": "tsc --noEmit",
     "typecheck:web": "tsc --noEmit -p web",

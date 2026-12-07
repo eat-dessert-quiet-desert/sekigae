@@ -52,5 +52,5 @@ Codex には WorktreeCreate のフックが無いので、worktree は `pnpm wt:
 
 - Codex で、このリポジトリの hook を信頼する（Codex の `/hooks`）。`.codex/hooks.json` を変えない限り1回でよい。
 - PR のレビューとマージ（Squash and merge）。
-- 公開（`pnpm release`）。初回は `pnpm exec wrangler login` で Cloudflare のアカウントにつなぐ。
+- 公開（`pnpm release`）。公開先のアカウント ID と API トークンを手元の環境変数に置く（[architecture.md](architecture.md)「公開先のアカウントを明示する」）。
 - Rust（rustup）と wasm-bindgen の CLI を入れる（版は `rust-toolchain.toml` と `Cargo.lock`。違えば `pnpm build:wasm` が入れ方を出す）。

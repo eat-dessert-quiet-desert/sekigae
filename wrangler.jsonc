@@ -1,5 +1,6 @@
 // Cloudflare Workers の静的アセットとして dist/ を配る。Worker のコードは持たない（サーバーで動く処理が無い）。
 // デプロイは人が手元から `pnpm release` で行う（エージェントからは確認つき。.claude/settings.json の ask）。
+// 公開先のアカウントは scripts/release.sh が環境変数で明示させる。account_id はここに書かない（public のため）。
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sekigae",
