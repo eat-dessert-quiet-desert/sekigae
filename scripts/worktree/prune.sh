@@ -45,7 +45,10 @@ done
 # post-merge は裏で走らせるので、続けて pull すると2本が同じ worktree を消しに行く。1本ずつ通す。
 # shellcheck source=../lib/single-run.sh
 . "$HERE/../lib/single-run.sh"
-single_run_lock "sekigae-wt-prune" >&2
+single_run_lock "sekigae-wt-prune" >&2 || {
+  say "ロックを取得できないので今回の整理を見送る"
+  exit 1
+}
 
 main=$(wt_main_root "$PWD") || {
   say "${PWD} は git の作業ツリーではない"
@@ -64,8 +67,9 @@ command -v jq >/dev/null || {
   exit 1
 }
 
-if $fetch; then
-  g fetch --quiet --prune origin 2>/dev/null || say "git fetch に失敗した（手元の origin/* のまま判定する）"
+if $fetch && ! g fetch --quiet --prune origin; then
+  say "origin の先端を確認できないので今回は片づけない"
+  exit 1
 fi
 # ディレクトリを手で消した worktree の登録だけを落とす（残っているとブランチを消せない）。
 $dry_run || g worktree prune
@@ -121,6 +125,25 @@ worktrees=$(g worktree list --porcelain | awk '
   exit 1
 }
 
+# send-pack は参照だけを削除し、branch.<名前>.* の設定は残る。
+# 同名で作り直したときに別の行き先や専用設定を引き継ぐ枝は整理しない。
+config_names=$(g config --name-only --get-regexp '^branch\.') || {
+  [ "$?" -eq 1 ] || { say "ブランチの設定を確認できないので片づけない"; exit 1; }
+}
+ordinary_tracking() {
+  local b=$1 key expected value
+  while IFS= read -r key; do
+    [ "${key%.*}" = "branch.$b" ] || continue
+    case "${key##*.}" in
+      remote) expected=origin ;;
+      merge) expected="refs/heads/$b" ;;
+      *) return 1 ;;
+    esac
+    value=$(g config --get-all "$key") && [ "$value" = "$expected" ] || return 1
+  done <<<"$config_names"
+  return 0
+}
+
 removed_wt=0
 removed_br=0
 kept=0
@@ -147,6 +170,10 @@ while IFS= read -r b <&3; do
     continue
   fi
 
+  if ! ordinary_tracking "$b"; then
+    keep "$b" "同名の枝に引き継がれる専用のブランチ設定がある"
+    continue
+  fi
   wt=$(printf '%s\n' "$worktrees" | awk -F'\t' -v b="$b" '$1 == b { print $2; exit }')
   if [ -n "$wt" ]; then
     [ "$wt" != "$main" ] || continue
@@ -167,11 +194,14 @@ while IFS= read -r b <&3; do
 
   if $dry_run; then
     say "消す予定: ブランチ ${b}（PR ${pr}・${sha}）"
-  elif g branch -D "$b" >/dev/null; then
+  # 自分自身の receive-pack に削除を渡す。期待する先端の照合と、別 worktree での
+  # チェックアウト保護を Git に任せる。送信先はローカルのみ。
+  elif g send-pack --receive-pack='git -c receive.denyCurrentBranch=refuse -c receive.denyDeleteCurrent=refuse receive-pack' \
+    "--force-with-lease=refs/heads/$b:$sha" . ":refs/heads/$b" >/dev/null; then
     say "ブランチ ${b} を消した（PR ${pr}。戻すなら \`git branch ${b} ${sha}\`）"
     removed_br=$((removed_br + 1))
   else
-    keep "$b" "git branch -D に失敗した"
+    keep "$b" "先端または使用状況が変わったか、Git が削除を断った"
   fi
 done 3<<<"$candidates"
 
