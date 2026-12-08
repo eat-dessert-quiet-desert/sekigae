@@ -11,8 +11,10 @@ const permissions = settings().permissions;
 /** 途中に `*` が入り、Codex の前方一致の規則で書けないもの。フックか、人の判断に任せる。 */
 const NOT_MIRRORED: Record<string, string> = {
   "Bash(gh api repos/:owner/:repo/pulls/*/merge *)": "フック（checks/merge.ts）が止める",
-  "Bash(gh issue comment * --delete-last*)": "Codex の規則では書けない。消したコメントは GitHub の履歴に残る",
-  "Bash(gh pr comment * --delete-last*)": "Codex の規則では書けない。消したコメントは GitHub の履歴に残る",
+  "Bash(gh issue comment * --delete-last*)":
+    "両クライアントのフックで判定する（codex.shell.test.ts・hooks.shell.test.ts）",
+  "Bash(gh pr comment * --delete-last*)":
+    "両クライアントのフックで判定する（codex.shell.test.ts・hooks.shell.test.ts）",
 };
 
 interface CodexRule {

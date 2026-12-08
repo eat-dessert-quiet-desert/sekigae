@@ -43,6 +43,8 @@ function denial({ tool = "Bash", input, where = "tree" }: Case): string | undefi
 const label = (c: Case) => `${c.tool ?? "Bash"}${c.where === "main" ? "（本体）" : ""}: ${JSON.stringify(c.input)}`;
 
 const MUST_DENY: readonly Case[] = [
+  { input: "gh issue comment 12 --delete-last" },
+  { input: "gh -R o/r pr comment 12 --delete-last=true" },
   // マージと main への push
   { input: "gh pr merge 12 --squash" },
   { input: "gh api -X PUT repos/o/r/pulls/12/merge" },
@@ -93,6 +95,8 @@ const MUST_DENY: readonly Case[] = [
 ];
 
 const MUST_ALLOW: readonly Case[] = [
+  { input: 'gh pr comment 1 --body "gh issue comment 1 --delete-last"' },
+  { input: "gh pr comment 1 --delete-last=false" },
   // 引用符の中・ヒアドキュメントの本文・検索語にだけ出るもの
   { input: 'gh pr create --title "x" --body "a; gh pr merge 1"' },
   { input: 'git commit -m "gh pr merge を止める"' },

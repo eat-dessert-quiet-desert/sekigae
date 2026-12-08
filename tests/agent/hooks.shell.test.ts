@@ -11,6 +11,16 @@ import { hookOutput, ROOT, runHook } from "./helpers.ts";
 describe("入口（run.sh → pre-tool-use.ts）", () => {
   const bash = (command: string) => ({ tool_name: "Bash", tool_input: { command }, cwd: ROOT });
 
+  it.each(["issue", "pr"])("%s の最後のコメント削除だけを禁止する", (kind) => {
+    const decision = (command: string) => {
+      const { stdout } = runHook(bash(command));
+      return stdout ? hookOutput(stdout).hookSpecificOutput?.permissionDecision : undefined;
+    };
+    expect(decision(`gh ${kind} comment 1 --delete-last --yes`)).toBe("deny");
+    expect(decision(`gh ${kind} comment 1 --body "使い方は --delete-last"`)).toBeUndefined();
+    expect(decision(`gh ${kind} comment 1 --body '--delete-last'`)).toBeUndefined();
+  });
+
   it("止めるときは deny だけを返す", () => {
     const { stdout, status } = runHook(bash("gh pr merge 12"));
     expect(status).toBe(0);

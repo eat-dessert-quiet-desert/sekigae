@@ -24,6 +24,13 @@ describe("変換スクリプト（.codex/hooks/claude-hooks.sh）に Codex の�
     tool_input: { command: `*** Begin Patch\n*** Add File: ${file}\n+x\n*** End Patch\n` },
   });
 
+  it.each(["issue", "pr"])("%s の最後のコメント削除だけを禁止する", (kind) => {
+    const decision = (command: string) => run({ tool_name: "Bash", tool_input: { command } })?.permissionDecision;
+    expect(decision(`gh ${kind} comment 1 --delete-last --yes`)).toBe("deny");
+    expect(decision(`gh ${kind} comment 1 --body "使い方は --delete-last"`)).toBeUndefined();
+    expect(decision(`gh ${kind} comment 1 --body '--delete-last'`)).toBeUndefined();
+  });
+
   it("シェルのマージを止める", () => {
     expect(run({ tool_name: "Bash", tool_input: { command: "gh pr merge 1" } })?.permissionDecision).toBe("deny");
   });
