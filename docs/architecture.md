@@ -113,3 +113,9 @@
 - Node 24（`package.json` の `devEngines.runtime`。`pnpm install` が入れる）と pnpm（`packageManager`）。版はリポジトリが決める。
 - Rust は rustup があればよい。版・rustfmt・clippy・WebAssembly の target は `rust-toolchain.toml` から rustup が入れる。
 - wasm-bindgen の CLI は `Cargo.lock` と同じ版が要る。違えば `pnpm build:wasm` が入れ方（`cargo install wasm-bindgen-cli --version <版> --locked`）を出して止まる。
+
+### 開発用の道具の選定
+
+| 分野         | 結論                                   | 理由                                                                    |
+| ------------ | -------------------------------------- | ----------------------------------------------------------------------- |
+| ブランチ整理 | ローカルの Git send-pack・receive-pack | 期待する先端との一致と別の worktree で使用中の枝の保護を Git が判定する |

@@ -490,3 +490,190 @@ describe("post-merge", () => {
     TEST_TIMEOUT,
   );
 });
+
+describe("同時実行と参照の更新", () => {
+  // Git・GitHub・セットアップはこの一時リポジトリだけで完結させる。
+  function fixture() {
+    const { main, wt } = repoWithWorktree();
+    const base = dirname(main);
+    onTestFinished(() => rmSync(base, { recursive: true, force: true }));
+    const bin = join(base, "bin");
+    mkdirSync(bin);
+    const exe = (name: string, body: string) => writeFileSync(join(bin, name), "#!/bin/sh\n" + body, { mode: 0o755 });
+    const oid = git(main, "rev-parse", "HEAD");
+    git(main, "update-ref", "refs/remotes/origin/main", oid);
+    const prs = {
+      data: { repository: { b0: { nodes: [{ number: 1, headRefName: "feat/1-trial", headRefOid: oid }] } } },
+    };
+    writeFileSync(join(base, "prs.json"), JSON.stringify(prs));
+    exe("gh", 'cat "$TMPDIR/prs.json"');
+    exe("pnpm", 'echo setup >> "$TMPDIR/calls"');
+    exe("cargo", "exit 0");
+    writeFileSync(join(main, ".git/hooks/pre-commit"), "#!/bin/sh\n", { mode: 0o755 });
+    const env = {
+      TMPDIR: base,
+      PATH: bin + ":" + process.env["PATH"],
+      ORIGINAL_PATH: process.env["PATH"] ?? "",
+      WT_GH: join(bin, "gh"),
+      SKIP_WT_PRUNE: "",
+      SINGLE_RUN_HELD: "",
+    };
+    const create = (name: string, extra = {}) =>
+      inDir(main, "bash", [join(dirname(PRUNE), "create.sh"), name], { ...env, ...extra });
+    return { main, wt, base, env, exe, oid, create };
+  }
+
+  it(
+    "fetch に失敗したら整理を見送り、新しい作業場所は作れる",
+    () => {
+      const f = fixture();
+      const result = inDir(f.main, "bash", [PRUNE], f.env);
+      expect(result.status).not.toBe(0);
+      expect(existsSync(f.wt)).toBe(true);
+      expect(f.create("2-next").status).toBe(0);
+      expect(existsSync(f.wt)).toBe(true);
+      expect(git(f.main, "rev-parse", "feat/1-trial")).toBe(f.oid);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it.each(["commit", "checkout"])(
+    "照合直後に %s しても参照を保つ",
+    (mode) => {
+      const f = fixture();
+      git(f.main, "worktree", "remove", f.wt);
+      git(f.main, "-c", "user.name=t", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "next");
+      const advanced = git(f.main, "rev-parse", "HEAD");
+      f.exe(
+        "git",
+        [
+          'export PATH="$ORIGINAL_PATH"',
+          'if [ "$3" = rev-parse ] && [ "$4" = refs/heads/feat/1-trial ]; then',
+          '  git "$@" || exit 1',
+          '  if [ "$MODE" = commit ]; then git -C "$2" update-ref "$4" HEAD; else git -C "$2" worktree add -q "$TMPDIR/other" feat/1-trial; fi',
+          'else exec git "$@"; fi',
+        ].join("\n"),
+      );
+      const config = join(f.base, "receive");
+      writeFileSync(config, "[receive]\n  denyCurrentBranch = ignore\n  denyDeleteCurrent = ignore\n");
+      const r = inDir(f.main, "bash", [PRUNE, "--no-fetch"], { ...f.env, MODE: mode, GIT_CONFIG_GLOBAL: config });
+      expect(r.stderr).toContain("残す feat/1-trial");
+      expect(git(f.main, "rev-parse", "feat/1-trial")).toBe(mode === "commit" ? advanced : f.oid);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "同名で作り直すと main を追跡してしまう枝は worktree ごと残す",
+    () => {
+      const f = fixture();
+      const config = join(f.base, "tracking");
+      writeFileSync(config, '[branch "feat/1-trial"]\n  remote = origin\n  merge = refs/heads/main\n');
+      const r = inDir(f.main, "bash", [PRUNE, "--no-fetch"], { ...f.env, GIT_CONFIG_GLOBAL: config });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain("専用のブランチ設定");
+      expect(existsSync(f.wt)).toBe(true);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "同じ置き場の別のブランチには setup を実行しない",
+    () => {
+      const f = fixture();
+      expect(f.create("fix-1-trial").status).not.toBe(0);
+      expect(existsSync(join(f.base, "calls"))).toBe(false);
+      expect(f.create("1-trial").status).toBe(0);
+      expect(git(f.wt, "branch", "--show-current")).toBe("feat/1-trial");
+      git(f.main, "branch", "docs/8-example");
+      expect(f.create("8").status).toBe(0);
+      expect(f.create("8").status).toBe(0);
+      expect(f.create("temporary").status).toBe(0);
+      expect(f.create("temporary").status).toBe(0);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "同じ番号を同時に作った場合は一方だけが登録される",
+    () => {
+      const f = fixture();
+      // 先に来た側を fetch に留め、両方が従来の重複検査を抜けるタイミングを作る。
+      f.exe("git", 'if [ "$3" = fetch ]; then sleep 1; fi\nPATH="$ORIGINAL_PATH" exec git "$@"');
+      const r = inDir(
+        f.main,
+        "bash",
+        [
+          "-c",
+          [
+            'bash "$1" 2-one > "$TMPDIR/first" & first=$!',
+            'bash "$1" fix-2-two > "$TMPDIR/second" & second=$!',
+            'ok=0; wait "$first" && ok=$((ok+1)); wait "$second" && ok=$((ok+1)); echo "$ok"',
+          ].join("\n"),
+          "test",
+          join(dirname(PRUNE), "create.sh"),
+        ],
+        { ...f.env, SKIP_WT_PRUNE: "1" },
+      );
+      expect(r.stdout.trim()).toBe("1");
+      expect(git(f.main, "branch", "--list", "*/2-*").split("\n")).toHaveLength(1);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it.each(["記録なし", "壊れた記録", "置き場がファイル"])(
+    "%s のロックでは有限時間で復帰し、枝を残す",
+    (kind) => {
+      const f = fixture();
+      const lock = join(f.base, "sekigae-wt-prune.lock");
+      if (kind === "置き場がファイル") writeFileSync(lock, "dummy");
+      else {
+        mkdirSync(lock);
+        if (kind === "壊れた記録") writeFileSync(join(lock, "owner"), "bad");
+      }
+      // 実時間を待たず、旧版もプロセスの外の timeout まで回り続けないようにする。
+      f.exe(
+        "sleep",
+        'n=$(cat "$TMPDIR/ticks" 2>/dev/null || echo 0); echo $((n+1)) > "$TMPDIR/ticks"; if [ "$n" -ge 15 ]; then kill -TERM "$PPID"; fi',
+      );
+      const r = inDir(f.main, "bash", [PRUNE, "--no-fetch"], f.env);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/\d+秒.*ロック/);
+      expect(existsSync(lock)).toBe(true);
+      expect(existsSync(f.wt)).toBe(true);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "整理のロックが取れなくても新しい worktree を作る",
+    () => {
+      const f = fixture();
+      mkdirSync(join(f.base, "sekigae-wt-prune.lock"));
+      f.exe("sleep", "exit 0");
+      f.exe("git", 'if [ "$3" = fetch ]; then exit 0; fi\nPATH="$ORIGINAL_PATH" exec git "$@"');
+      const r = f.create("2-next");
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain("整理を見送る");
+      expect(existsSync(f.wt)).toBe(true);
+      expect(existsSync(r.stdout.trim())).toBe(true);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "先行の整理が終了したら次がロックを取れる",
+    () => {
+      const f = fixture();
+      const lock = join(f.base, "sekigae-wt-prune.lock");
+      mkdirSync(lock);
+      writeFileSync(join(lock, "owner"), `${process.pid} ${Math.floor(Date.now() / 1000)} fixture`);
+      f.exe("sleep", 'rm "$TMPDIR/sekigae-wt-prune.lock/owner" && rmdir "$TMPDIR/sekigae-wt-prune.lock"');
+      const r = inDir(f.main, "bash", [PRUNE, "--no-fetch", "--dry-run"], f.env);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain("消す予定");
+      expect(existsSync(lock)).toBe(false);
+    },
+    TEST_TIMEOUT,
+  );
+});

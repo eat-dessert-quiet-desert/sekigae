@@ -41,13 +41,13 @@ fi
 [ -n "$name" ] || fail "名前が無い（例: pnpm wt:new 12-some-task）"
 
 main=$(wt_main_root "$cwd") || fail "${cwd} は git の作業ツリーではない"
-home=$(wt_home "$main")
+wt_dir=$(wt_home "$main")
 
 # 分けてから読む。`IFS='|' read … <<<"$(…)"` の形だと IFS がコマンド置換の中にも効く。
 parsed=$(wt_parse_name "$name")
 IFS='|' read -r kind number slug dir <<<"$parsed"
 [ -n "$dir" ] || fail "名前 '${name}' からディレクトリ名を作れない"
-path="$home/$dir"
+path="$wt_dir/$dir"
 
 g() { git -C "$main" "$@"; }
 
@@ -67,8 +67,22 @@ resolve_base() {
 
 kinds_re=$(printf '%s' "$WT_KINDS" | tr ' ' '|')
 
-# 同じ名前でもう作ってあれば、揃え直すだけ。
+# 同じリポジトリ・同じ番号の開始を、既存 worktree の確認から登録・セットアップまで直列にする。
+if [ -n "$number" ]; then
+  . "$HERE/../lib/single-run.sh"
+  single_run_lock "wt-create-$number" 0 "$main/.git" >&2 || fail "#${number} の作成ロックを取得できない"
+fi
+
+# 同じパスを共有する種類違い・detached HEAD は、セットアップの前に断る。
 if [ -d "$path" ] && checked_out | cut -f1 | grep -qxF "$path"; then
+  actual=$(git -C "$path" symbolic-ref --quiet --short HEAD) || fail "${path} のブランチを確認できない"
+  if [ "$kind" = wt ]; then
+    [ "$actual" = "wt/$dir" ] || fail "要求したブランチと既存の ${actual} が違う"
+  elif [ -n "$slug" ]; then
+    [ "$actual" = "$kind/$dir" ] || fail "要求したブランチと既存の ${actual} が違う"
+  else
+    [[ $actual =~ ^($kinds_re)/$number-.+$ ]] || fail "#${number} と既存の ${actual} が違う"
+  fi
   echo "wt:new: ${path} はもうある。用意だけやり直す" >&2
   bash "$HERE/setup.sh" "$path" >&2 || exit 1
   printf '%s\n' "$path"
@@ -76,7 +90,7 @@ if [ -d "$path" ] && checked_out | cut -f1 | grep -qxF "$path"; then
 fi
 [ -e "$path" ] && fail "${path} が worktree 以外で使われている。中を確かめて人が片づける"
 
-mkdir -p "$home" || fail "${home} を作れない"
+mkdir -p "$wt_dir" || fail "${wt_dir} を作れない"
 
 if [ "$kind" = "wt" ]; then
   branch="wt/$dir"
@@ -91,7 +105,11 @@ else
   other=$(checked_out | awk -F'\t' -v n="$number" -v k="$kinds_re" '$2 ~ "^(" k ")/" n "(-|$)" { print $1 " (" $2 ")" }' | head -1)
   [ -z "$other" ] || fail "#${number} はもう ${other} で作業中。同じ issue を2か所で持たない（続けるならそちらへ入る）"
 
-  g fetch --quiet origin >&2 || echo "wt:new: git fetch に失敗した（手元の origin/* のまま進める）" >&2
+  fetched=true
+  if ! g fetch --quiet --prune origin >&2; then
+    fetched=false
+    echo "wt:new: git fetch に失敗した。整理を見送り、手元の参照から作る" >&2
+  fi
 
   if [ -z "$slug" ]; then
     # 番号だけ … 既存のブランチ（手元 → origin の順）へ入る。
@@ -120,7 +138,7 @@ else
     g show-ref --verify --quiet "refs/remotes/origin/$base" || fail "origin/${base} が無い"
     # 新しいタスクを始める前に、マージ済みの worktree とブランチを片づける（タスクは必ずここから始まるので取りこぼさない）。
     # 片づけに失敗しても作るのは止めない。fetch は上で済ませた。
-    (cd "$main" && bash "$HERE/prune.sh" --no-fetch) >&2 || true
+    if $fetched; then (cd "$main" && bash "$HERE/prune.sh" --no-fetch) >&2 || true; fi
     echo "wt:new: ${branch} を origin/${base} から作る" >&2
     # --no-track: 上流を向け先にしない（素の git push で main へ押し込まないため）。
     g worktree add --no-track -b "$branch" "$path" "origin/$base" >&2 || fail "git worktree add に失敗した"
