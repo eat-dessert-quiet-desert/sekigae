@@ -8,7 +8,7 @@
 # 認証は、CLOUDFLARE_API_TOKEN があればそれ、無ければ wrangler のログイン（このフォルダに紐づけたプロファイルを含む）。
 #
 # 値はシェルの環境変数か、頂点の .env・.env.local に置く（雛形は .env.example）。wrangler 自身も同じ順で読み、
-# 同じ名前ならシェルの環境変数が勝ち、.env.local が .env に勝つ。ここでは Node で同じ順に読んで有無だけを見る。
+# 同じ名前ならシェルの環境変数が勝ち、.env.local が .env に勝つ。ここでは Node で同じ順に読み、形式を確かめた値を公開時に渡す。
 # 値はリポジトリに書かず、ここでも出力しない。置き方と根拠は docs/architecture.md「公開先のアカウントを明示する」。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,11 +19,15 @@ for f in .env .env.local; do
 done
 
 # 空の配列を "${a[@]}" で展開すると、macOS の bash 3.2 は set -u で止まるので `+` で包む。
-if ! node ${env_files[@]+"${env_files[@]}"} -e 'process.exit(process.env.CLOUDFLARE_ACCOUNT_ID ? 0 : 1)'; then
-  echo "release: 公開先のアカウントが明示されていない（無いもの: CLOUDFLARE_ACCOUNT_ID）。" >&2
+if ! release_account=$(node ${env_files[@]+"${env_files[@]}"} -e '
+  const id = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
+  if (id.length !== 32 || /[^0-9a-f]/i.test(id)) process.exit(1);
+  process.stdout.write(id);
+'); then
+  echo "release: CLOUDFLARE_ACCOUNT_ID に32桁の16進数を指定してください。" >&2
   echo "release: シェルの環境変数か .env（雛形は .env.example）に置いてから流す（docs/architecture.md「公開先のアカウントを明示する」）。" >&2
   exit 1
 fi
 
 pnpm run build
-wrangler deploy
+CLOUDFLARE_ACCOUNT_ID="$release_account" wrangler deploy
