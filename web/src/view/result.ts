@@ -82,14 +82,47 @@ export function renderByPerson(
 ): HTMLElement {
   const rounds = Array.from({ length: plan.rounds }, (_, round) => round);
   const head = h("tr", {}, [
-    h("th", { scope: "col", class: "pb-1 pl-2 text-left text-meta font-normal text-muted" }, ["番号"]),
+    h(
+      "th",
+      { scope: "col", class: "sticky left-0 z-10 bg-canvas pb-1 pl-2 text-left text-meta font-normal text-muted" },
+      ["番号"],
+    ),
     ...rounds.map((round) =>
-      h("th", { scope: "col", class: "pb-1 text-meta font-normal text-muted" }, [`${round + 1}回`]),
+      h("th", { scope: "col", class: "whitespace-nowrap px-1 pb-1 text-meta font-normal text-muted" }, [
+        `${round + 1}回`,
+      ]),
     ),
   ]);
   const table = h("table", { class: "w-full border-separate border-spacing-y-1", "data-layout": "person" }, [
     h("thead", {}, [head]),
   ]);
+  const select = h("select", { class: "min-h-hit min-w-hit rounded-control bg-surface px-2" }, [
+    h("option", { value: "" }, ["全員"]),
+    ...Array.from({ length: plan.people }, (_, i) => h("option", { value: i }, [`${i + 1}番`])),
+  ]);
+  const output = h("output", { class: "flex flex-wrap gap-2" });
+  const buttons: HTMLButtonElement[] = [];
+  function mark(person: number | undefined) {
+    if (selected !== undefined) buttons[selected]?.setAttribute("aria-pressed", "false");
+    selected = person;
+    select.value = person === undefined ? "" : String(person);
+    if (person !== undefined) buttons[person]?.setAttribute("aria-pressed", "true");
+    output.replaceChildren(
+      ...(person === undefined
+        ? []
+        : rounds.map((round) =>
+            h("span", { class: "inline-flex items-center gap-1 text-meta" }, [
+              `${round + 1}回`,
+              chip(seatOf(plan, round, person)),
+            ]),
+          )),
+    );
+  }
+  function choose(person: number | undefined) {
+    mark(person);
+    onSelect(person);
+  }
+  select.addEventListener("change", () => choose(select.value === "" ? undefined : Number(select.value)));
   const body = Array.from({ length: plan.people }, (_, person) => {
     const button = h(
       "button",
@@ -118,50 +151,67 @@ export function renderByPerson(
           "cursor-pointer [&>*]:bg-surface [&>*]:transition has-aria-pressed:[&>*]:bg-ink has-aria-pressed:[&>th]:text-surface",
       },
       [
-        h("th", { scope: "row", class: "w-12 rounded-l-xl text-sm" }, [button]),
+        h("th", { scope: "row", class: "sticky left-0 z-10 w-12 rounded-l-xl text-sm" }, [button]),
         ...rounds.map((round) =>
           h("td", { class: "py-1 text-center last:rounded-r-xl" }, [chip(seatOf(plan, round, person))]),
         ),
       ],
     );
-    row.addEventListener("click", () => {
-      const previous = table.querySelector('button[aria-pressed="true"]');
-      previous?.setAttribute("aria-pressed", "false");
-      if (previous !== button) button.setAttribute("aria-pressed", "true");
-      onSelect(previous === button ? undefined : person);
-    });
+    buttons.push(button);
+    row.addEventListener("click", () => choose(selected === person ? undefined : person));
     return row;
   });
   table.append(h("tbody", {}, body));
-  return table;
+  mark(selected);
+  return h("div", { class: "grid min-w-0 gap-2" }, [
+    h("label", { class: "flex items-center gap-2 font-bold" }, ["参加番号", select]),
+    output,
+    h(
+      "div",
+      { class: "min-w-0 max-w-full overflow-x-auto", role: "region", "aria-label": "参加者ごとの卓分け", tabindex: 0 },
+      [table],
+    ),
+  ]);
 }
 
-export function renderByTable(plan: Plan): HTMLElement {
-  return h(
-    "div",
-    { class: "flex flex-col gap-4", "data-layout": "table" },
-    Array.from({ length: plan.rounds }, (_, round) => {
-      const members = Array.from({ length: plan.tables }, () => [] as number[]);
-      for (let person = 0; person < plan.people; person++) members[seatOf(plan, round, person)]?.push(person);
-      return h("section", { class: "flex flex-col gap-2", "aria-label": `${round + 1}回目` }, [
-        h("h3", { class: "text-meta text-muted" }, [`${round + 1}回目`]),
-        h(
-          "ul",
-          { class: "grid grid-cols-2 gap-2" },
-          members.map((people, table) =>
-            h("li", { class: "flex items-start gap-2 rounded-2xl bg-surface p-2" }, [
-              chip(table),
-              h(
-                "span",
-                { class: "flex flex-wrap gap-x-2 gap-y-0.5 pt-0.5 text-sm tabular-nums" },
-                people.map((person) => h("span", {}, [String(person + 1)])),
-              ),
-            ]),
-          ),
-        ),
-      ]);
-    }),
+export function renderByTable(plan: Plan, current = 0, onSelect: (round: number) => void = () => {}): HTMLElement {
+  const select = h(
+    "select",
+    { class: "min-h-hit min-w-hit rounded-control bg-surface px-2" },
+    Array.from({ length: plan.rounds }, (_, i) => h("option", { value: i }, [`${i + 1}回目`])),
   );
+  select.value = String(current);
+  function cards(round: number) {
+    const members = Array.from({ length: plan.tables }, () => [] as number[]);
+    for (let person = 0; person < plan.people; person++) members[seatOf(plan, round, person)]?.push(person);
+    return h("section", { class: "flex flex-col gap-2", "aria-label": `${round + 1}回目` }, [
+      h("h3", { class: "text-meta text-muted" }, [`${round + 1}回目`]),
+      h(
+        "ul",
+        { class: "grid grid-cols-2 gap-2" },
+        members.map((people, table) =>
+          h("li", { class: "flex items-start gap-2 rounded-2xl bg-surface p-2" }, [
+            chip(table),
+            h(
+              "span",
+              { class: "flex flex-wrap gap-x-2 gap-y-0.5 pt-0.5 text-sm tabular-nums" },
+              people.map((person) => h("span", {}, [String(person + 1)])),
+            ),
+          ]),
+        ),
+      ),
+    ]);
+  }
+  const panel = h("div", {}, [cards(current)]);
+  select.addEventListener("change", () => {
+    const round = Number(select.value);
+    panel.replaceChildren(cards(round));
+    onSelect(round);
+  });
+  return h("div", { class: "grid min-w-0 gap-2", "data-layout": "table" }, [
+    h("label", { class: "flex items-center gap-2 font-bold" }, ["回", select]),
+    panel,
+  ]);
 }
 
 /** 人ごと・卓ごとの切り替え。押している方を見た目で示す。 */

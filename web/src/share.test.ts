@@ -38,4 +38,9 @@ describe("共有リンク（share.ts）", () => {
       expect(writeText).toHaveBeenCalledWith("https://example.com/#x");
     }
   });
+  it("コピーできないときは手動で共有できる", async () => {
+    for (const device of [{}, { clipboard: { writeText: () => Promise.reject(new Error("拒否")) } }]) {
+      expect(await shareLink("https://example.com/#x", device as unknown as Navigator)).toBe("manual");
+    }
+  });
 });

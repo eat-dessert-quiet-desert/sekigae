@@ -1,167 +1,213 @@
-/**
- * 画面の入口。状態は「入力」と「結果」の2つで、結果は URL のフラグメント（卓分けの文字列）が持つ。
- * フラグメントが変わるたびに描き直すので、戻る操作・再読み込み・共有リンクのどれでも同じ表になる。
- */
 import "./style.css";
-import { Check, CircleAlert, Dices, LoaderCircle, Pencil, Share2, Sparkles, type IconNode } from "lucide";
+import { Check, CircleAlert, Dices, Pencil, RotateCw, Share2, Sparkles, X } from "lucide";
 import { loadEngine, type Engine, type Made, type Plan, type Shape } from "./engine.ts";
+import { search } from "./search.ts";
 import { codeFromHash, linkFor, shareLink } from "./share.ts";
+import { action, setBusy } from "./view/action.ts";
 import { h, icon } from "./view/dom.ts";
 import { createForm } from "./view/form.ts";
 import { renderByPerson, renderByTable, renderLayoutSwitch, renderStats, type Layout } from "./view/result.ts";
 
-const DEFAULT_SHAPE: Shape = { people: 12, tables: 3, rounds: 3 };
-const TOAST_MS = 2000;
-
-const app = document.querySelector<HTMLElement>("#app");
-const bar = document.querySelector<HTMLElement>("#bar");
+const app = document.querySelector<HTMLElement>("#app")!;
+const bar = document.querySelector<HTMLElement>("#bar")!;
 const toast = document.querySelector<HTMLElement>("#toast");
-
-const primary =
-  "flex h-14 flex-1 items-center justify-center gap-2 rounded-full bg-stone-900 text-base font-bold text-white transition active:scale-[0.98] disabled:opacity-40";
-const secondary =
-  "grid size-14 place-items-center rounded-full bg-white text-stone-900 shadow-sm transition active:scale-95 disabled:opacity-40";
-
 let toastTimer: number | undefined;
 
-function say(message: string, glyph: IconNode): void {
+function copied(): void {
   if (!toast) return;
   window.clearTimeout(toastTimer);
-  toast.replaceChildren(icon(glyph, "size-4 shrink-0"), message);
+  toast.replaceChildren(icon(Check, "size-4"), "リンクをコピーしました");
   toast.dataset["shown"] = "";
-  toastTimer = window.setTimeout(() => delete toast.dataset["shown"], TOAST_MS);
+  toastTimer = window.setTimeout(() => {
+    delete toast.dataset["shown"];
+    toast.replaceChildren();
+  }, 2000);
 }
 
 function errorNotice(message: string): HTMLElement {
-  return h("p", { role: "alert", class: "flex items-center gap-2 rounded-2xl bg-rose-50 p-3 text-sm text-rose-900" }, [
+  return h("p", { role: "alert", class: "flex items-center gap-2 rounded-panel bg-error-surface p-3 text-error" }, [
     icon(CircleAlert, "size-5 shrink-0"),
     message,
   ]);
 }
 
-/** 同期計算に入る前に、押したボタンの処理中表示を描かせる。 */
-function calculate(button: HTMLButtonElement, run: () => void): void {
-  button.disabled = true;
-  button.setAttribute("aria-busy", "true");
-  const glyph = button.querySelector("svg");
-  const spinner = icon(LoaderCircle, "size-5 motion-safe:animate-spin");
-  glyph?.replaceWith(spinner);
-  requestAnimationFrame(() =>
-    window.setTimeout(() => {
-      if (!button.isConnected) return;
-      try {
-        run();
-      } catch {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
-        if (glyph) spinner.replaceWith(glyph);
-        say("卓分けを作れませんでした", CircleAlert);
-      }
-    }, 0),
-  );
+async function sharePlan(url: string, button: HTMLButtonElement, outlet: HTMLElement) {
+  if (button.disabled) return;
+  setBusy(button, true);
+  outlet.replaceChildren();
+  try {
+    const how = await shareLink(url);
+    if (!button.isConnected || location.hash !== new URL(url).hash) return;
+    if (how === "copied") copied();
+    if (how !== "manual") return;
+    const input = h("input", {
+      type: "text",
+      readonly: true,
+      value: url,
+      class: "min-w-0 w-full min-h-hit rounded-control border px-2",
+    });
+    const close = action({ label: "閉じる", glyph: X, variant: "secondary" });
+    close.addEventListener("click", () => {
+      outlet.replaceChildren();
+      button.focus();
+    });
+    outlet.replaceChildren(
+      h("div", { class: "grid gap-2 rounded-panel bg-surface p-3" }, [
+        h("label", { class: "grid gap-1 font-bold" }, ["共有リンクを選択してコピー", input]),
+        close,
+      ]),
+    );
+    input.focus();
+    input.select();
+  } finally {
+    setBusy(button, false);
+  }
 }
 
 function start(engine: Engine): void {
-  let shape = DEFAULT_SHAPE;
+  let shape: Shape = { people: 12, tables: 3, rounds: 3 };
   let made: Made | undefined;
-  let layout: Layout = "person";
-  let selected: number | undefined;
+  let currentURL: string | undefined;
+  let pending: AbortController | undefined;
+  const form = createForm(engine, shape, (next) => {
+    shape = next;
+    pending?.abort();
+  });
 
-  const form = createForm(engine, shape, (next) => (shape = next));
-
-  function make(): void {
-    made = engine.make(shape);
-    selected = undefined;
-    history.pushState(null, "", `#${made.plan.code}`);
-    route();
+  function go(url: string) {
+    history.pushState(null, "", url);
+    route(true);
   }
 
-  function showInput(broken: boolean): void {
-    form.set(shape);
-    const button = h("button", { type: "button", class: primary }, [icon(Sparkles), "卓分けを作る"]);
-    button.addEventListener("click", () => calculate(button, make));
-    app?.replaceChildren(...(broken ? [errorNotice("このリンクの卓分けは開けません")] : []), form.element);
-    bar?.replaceChildren(button);
-  }
-
-  function showResult(plan: Plan): void {
-    shape = { people: plan.people, tables: plan.tables, rounds: plan.rounds };
-    const comparison = made?.plan.code === plan.code ? made : undefined;
-    const edit = h(
-      "button",
-      {
-        type: "button",
-        "aria-label": "人数・卓数・回数を変える",
-        class: "ml-auto grid size-11 place-items-center rounded-full bg-white shadow-sm transition active:scale-95",
-      },
-      [icon(Pencil, "size-4")],
-    );
-    edit.addEventListener("click", () => {
-      history.pushState(null, "", location.pathname);
-      route();
+  function calculate(button: HTMLButtonElement, feedback: HTMLElement) {
+    button.addEventListener("click", () => {
+      if (button.disabled) return;
+      feedback.replaceChildren();
+      setBusy(button, true);
+      const controller = new AbortController();
+      pending = controller;
+      const from = location.href;
+      void search({ shape }, controller.signal)
+        .then(
+          (result) => {
+            if (controller.signal.aborted || from !== location.href) return;
+            made = result;
+            go(`#${result.plan.code}`);
+          },
+          () => {
+            if (!controller.signal.aborted && from === location.href) {
+              feedback.replaceChildren(errorNotice("卓分けを作れませんでした。もう一度お試しください。"));
+              feedback.scrollIntoView({ block: "nearest" });
+            }
+          },
+        )
+        .finally(() => {
+          if (pending === controller) pending = undefined;
+          setBusy(button, false);
+        });
     });
-    const summary = h("div", { class: "flex items-center gap-2" }, [
-      ...[
-        [plan.people, "人"],
-        [plan.tables, "卓"],
-        [plan.rounds, "回"],
-      ].map(([value, unit]) =>
-        h("span", { class: "rounded-full bg-white px-3 py-1 text-sm shadow-sm" }, [
-          h("b", { class: "tabular-nums" }, [String(value)]),
-          String(unit),
-        ]),
-      ),
-      edit,
-    ]);
-    const table = () =>
-      layout === "person" ? renderByPerson(plan, selected, (person) => (selected = person)) : renderByTable(plan);
-    const panel = h("div", { class: "min-w-0 overflow-x-auto" }, [table()]);
+  }
+
+  function showInput() {
+    form.set(shape);
+    const feedback = h("div", { class: "empty:hidden" });
+    const button = action({ label: "卓分けを作る", glyph: Sparkles, variant: "primary", size: "action" });
+    calculate(button, feedback);
+    app.append(form.element, feedback);
+    bar.replaceChildren(button);
+  }
+
+  function showResult(plan: Plan, comparison?: Made) {
+    shape = { people: plan.people, tables: plan.tables, rounds: plan.rounds };
+    let layout: Layout = "person";
+    let selected: number | undefined;
+    let round = 0;
+    const feedback = h("div", { class: "empty:hidden" });
+    const panel = h("div", { class: "min-w-0" });
+    const render = () =>
+      panel.replaceChildren(
+        layout === "person"
+          ? renderByPerson(plan, selected, (person) => {
+              selected = person;
+            })
+          : renderByTable(plan, round, (value) => {
+              round = value;
+            }),
+      );
+    render();
     const switcher = renderLayoutSwitch(layout, (next) => {
       layout = next;
-      panel.replaceChildren(table());
+      render();
     });
-    app?.replaceChildren(
-      h("div", { class: "flex min-w-0 flex-col gap-4" }, [
-        summary,
-        h("div", { class: "grid gap-2" }, [switcher, panel]),
-        renderStats(plan, comparison),
-      ]),
-    );
-
-    const again = h("button", { type: "button", "aria-label": "別の卓分けを作る", class: secondary }, [icon(Dices)]);
-    again.addEventListener("click", () => {
-      calculate(again, () => {
-        made = engine.make(shape);
-        selected = undefined;
-        history.replaceState(null, "", `#${made.plan.code}`);
-        route();
-      });
+    const edit = action({
+      label: comparison ? "人数・卓数・回数を変える" : "この条件で作る",
+      glyph: Pencil,
+      variant: "secondary",
+      iconOnly: !!comparison,
     });
-    const share = h("button", { type: "button", class: primary }, [icon(Share2), "共有"]);
+    edit.addEventListener("click", () => go(location.pathname));
+    const summary = h("div", { class: "flex flex-wrap items-center justify-between gap-2 text-meta" }, [
+      `${plan.people}人・${plan.tables}卓・${plan.rounds}回`,
+      edit,
+    ]);
+    const share = action({ label: "共有", glyph: Share2, variant: "primary", size: "action" });
+    const outlet = h("div", { class: "empty:hidden" });
     share.addEventListener("click", () => {
-      void shareLink(linkFor(plan.code, location)).then(
-        (how) => {
-          if (how === "copied") say("リンクをコピーしました", Check);
-        },
-        () => say("リンクを共有できませんでした", CircleAlert),
-      );
+      void sharePlan(linkFor(plan.code, location), share, outlet);
     });
-    bar?.replaceChildren(again, share);
+    app.append(outlet, feedback, switcher, panel, summary);
+    bar.replaceChildren(share);
+    if (comparison) {
+      const again = action({
+        label: "別の卓分けを作る",
+        glyph: Dices,
+        variant: "secondary",
+        size: "action",
+        iconOnly: true,
+      });
+      calculate(again, feedback);
+      bar.prepend(again);
+      app.append(
+        h("details", { class: "rounded-panel bg-surface p-3" }, [
+          h("summary", { class: "min-h-hit cursor-pointer content-center font-bold" }, ["くじ引きと比較"]),
+          renderStats(plan, comparison),
+        ]),
+      );
+    }
   }
 
-  function route(): void {
+  function route(force = false) {
+    if (!force && currentURL === location.href) return;
+    const moved = currentURL !== undefined;
+    currentURL = location.href;
+    pending?.abort();
     const code = codeFromHash(location.hash);
-    if (code === undefined) return showInput(false);
-    const plan = made?.plan.code === code ? made.plan : engine.open(code);
-    if (plan === undefined) return showInput(true);
-    showResult(plan);
+    const comparison = made?.plan.code === code ? made : undefined;
+    const plan = code === undefined ? undefined : (comparison?.plan ?? engine.open(code));
+    const title = code === undefined ? "卓分けを作る" : plan ? "卓分け" : "リンクを確認";
+    document.title = title + " — sekigae";
+    const heading = h("h2", { tabindex: -1, class: "text-xl font-bold" }, [title]);
+    app.replaceChildren(heading);
+    if (plan) showResult(plan, comparison);
+    else if (code === undefined) showInput();
+    else {
+      const create = action({ label: "新しい卓分けを作る", glyph: Sparkles, variant: "secondary", size: "action" });
+      create.addEventListener("click", () => go(location.pathname));
+      app.append(errorNotice("このリンクの卓分けは開けません。幹事にリンクを確認してください。"));
+      bar.replaceChildren(create);
+    }
+    if (moved) heading.focus();
   }
-
-  window.addEventListener("hashchange", route);
-  window.addEventListener("popstate", route);
+  window.addEventListener("pagehide", () => pending?.abort());
+  window.addEventListener("hashchange", () => route());
+  window.addEventListener("popstate", () => route());
   route();
 }
 
-loadEngine().then(start, () => {
-  app?.replaceChildren(errorNotice("このブラウザでは卓分けを計算できません"));
+void loadEngine().then(start, () => {
+  document.title = "読み込みエラー — sekigae";
+  const retry = action({ label: "再読み込み", glyph: RotateCw, variant: "primary", size: "action" });
+  retry.addEventListener("click", () => location.reload());
+  app.replaceChildren(errorNotice("卓分けを読み込めませんでした。"));
+  bar.replaceChildren(retry);
 });

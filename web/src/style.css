@@ -34,8 +34,18 @@
 
 /* 共有の結果などを短く知らせる帯。data-shown の間だけ出す。 */
 #toast {
-  @apply pointer-events-none fixed inset-x-0 bottom-28 mx-auto w-fit translate-y-2 rounded-full bg-ink px-4 py-2 text-sm text-surface opacity-0 transition;
+  @apply pointer-events-none fixed inset-x-0 bottom-28 z-30 mx-auto w-fit translate-y-2 rounded-full bg-ink px-4 py-2 text-sm text-surface opacity-0 transition;
 }
 #toast[data-shown] {
   @apply translate-y-0 opacity-100;
+}
+
+@media (scripting: none) {
+  .loading {
+    display: none;
+  }
+}
+
+html {
+  scroll-padding-block-end: calc(1.5rem + var(--spacing-action) + max(1rem, env(safe-area-inset-bottom)));
 }
