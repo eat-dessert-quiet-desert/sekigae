@@ -64,7 +64,7 @@ pub fn optimize_with(shape: Shape, seed: u64, iterations: usize) -> Plan {
         let mv = state.random_move(&mut rng);
         let delta = state.delta(mv);
         if delta <= 0 || rng.random::<f64>() < (-f64::from(delta) / temperature).exp() {
-            state.apply(mv);
+            state.apply(mv, delta);
             if state.cost < best_cost {
                 best_cost = state.cost;
                 best.clone_from(&state.seats);
@@ -162,9 +162,7 @@ impl State {
         }
     }
 
-    fn apply(&mut self, mv: Move) {
-        let delta = self.delta(mv);
-        let Move { round, a, b } = mv;
+    fn apply(&mut self, Move { round, a, b }: Move, delta: i32) {
         let ta = self.table_of(round, a);
         let tb = self.table_of(round, b);
         let ia = round * self.tables + ta;
@@ -205,7 +203,8 @@ mod tests {
         let mut state = State::new(deal(shape, &mut rng));
         for _ in 0..2_000 {
             let mv = state.random_move(&mut rng);
-            state.apply(mv);
+            let delta = state.delta(mv);
+            state.apply(mv, delta);
         }
         let plan = Plan::from_seats(shape, state.seats.clone()).unwrap();
         assert_eq!(state.cost, score(&plan).cost);
