@@ -6,10 +6,10 @@
  * GitHub には繋がない。gh は PR の一覧を返すだけの偽物にする。
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { childEnv } from "./lib/child-env.ts";
 import { REPO_ROOT } from "./lib/sources.ts";
 
@@ -49,7 +49,10 @@ function repoWithWorktree(name = "1-trial", branch = "feat/1-trial") {
   const main = join(base, "app");
   execFileSync("git", ["init", "-q", "-b", "main", main], { env: childEnv(), timeout: SCRIPT_TIMEOUT });
   writeFileSync(join(main, "README.md"), "x\n");
-  writeFileSync(join(main, ".gitignore"), ".claude/worktrees/\nnode_modules/\n");
+  writeFileSync(join(main, ".gitignore"), readFileSync(join(REPO_ROOT, ".gitignore")));
+  mkdirSync(join(main, "personal-memos"));
+  writeFileSync(join(main, "personal-memos/.gitkeep"), "");
+  git(main, "add", "-f", "personal-memos/.gitkeep");
   git(main, "add", ".");
   git(main, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "init");
   const wt = addWorktree(main, name, branch);
@@ -279,12 +282,78 @@ describe("dev サーバーの停止（dev-stop.sh）", () => {
 describe("マージ済みの片づけ（prune.sh）", () => {
   /** PR の一覧を返すだけの偽の gh。 */
   function prune(cwd: string, prs: { branch: string; oid: string }[], args: string[] = [], extra = {}) {
-    const dir = mkdtempSync(join(tmpdir(), "sekigae-wt-prune-gh-"));
+    const dir = mkdtempSync(join(cwd, ".git", "prune-gh-"));
     const nodes = prs.map((p, i) => ({ number: i + 1, headRefName: p.branch, headRefOid: p.oid }));
     writeFileSync(join(dir, "prs.json"), JSON.stringify({ data: { repository: { b0: { nodes } } } }));
-    writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat "${dir}/prs.json"\n`, { mode: 0o755 });
-    return inDir(cwd, "bash", [PRUNE, "--no-fetch", ...args], { WT_GH: join(dir, "gh"), ...extra });
+    writeFileSync(join(dir, "gh"), '#!/bin/sh\ncat "$WT_PRS"\n', { mode: 0o755 });
+    return inDir(cwd, "bash", [PRUNE, "--no-fetch", ...args], {
+      WT_GH: join(dir, "gh"),
+      WT_PRS: join(dir, "prs.json"),
+      ...extra,
+    });
   }
+
+  function removalFixture() {
+    const { main, wt } = repoWithWorktree();
+    onTestFinished(() => rmSync(dirname(main), { recursive: true, force: true }));
+    const prs = [{ branch: "feat/1-trial", oid: git(main, "rev-parse", "feat/1-trial") }];
+    const expectKept = (reason: string, extra: Record<string, string> = {}) => {
+      for (const args of [["--dry-run"], []]) {
+        const r = prune(main, prs, args, extra);
+        expect(r.stderr).toContain(reason);
+        expect(r.stderr).not.toContain("消す予定");
+        expect(existsSync(wt)).toBe(true);
+        expect(git(main, "branch", "--list", "feat/1-trial")).toContain("feat/1-trial");
+      }
+      const r = inDir(main, "bash", [REMOVE, wt], extra);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(reason);
+      expect(existsSync(wt)).toBe(true);
+      expect(git(main, "branch", "--list", "feat/1-trial")).toContain("feat/1-trial");
+    };
+    return { main, wt, expectKept };
+  }
+
+  it.each(["personal-memos/メモ.md", ".env", ".env.local", ".claude/settings.local.json"])(
+    "保護対象 %s を含む worktree を手動整理・自動整理・dry-run が残す",
+    (file) => {
+      const { wt, expectKept } = removalFixture();
+      mkdirSync(dirname(join(wt, file)), { recursive: true });
+      writeFileSync(join(wt, file), "ダミー");
+      expectKept("手元のメモか設定");
+      expect(readFileSync(join(wt, file), "utf8")).toBe("ダミー");
+    },
+    TEST_TIMEOUT,
+  );
+
+  it.each([
+    ["lsof", "空", "プロセスの使用状況を確認できない"],
+    ["lsof", "一部", "プロセスの使用状況を確認できない"],
+    ["ls-files", "空", "手元のメモと設定を確認できない"],
+    ["status", "空", "Git の状態を確認できない"],
+  ])(
+    "列挙失敗（%s の出力が%s）で worktree とブランチを残す",
+    (command, output, reason) => {
+      const { main, wt, expectKept } = removalFixture();
+      const bin = join(main, ".git", "bin");
+      mkdirSync(bin);
+      const program = command === "lsof" ? "lsof" : "git";
+      const script =
+        program === "lsof"
+          ? '#!/bin/sh\nif [ "$OUTPUT" = "一部" ]; then printf "p12345\\nn%s\\n" "$CHECK_WT"; fi\nexit 1\n'
+          : '#!/bin/sh\nif [ "$3" = "$FAIL_GIT" ]; then exit 1; fi\nPATH="$ORIGINAL_PATH" exec git "$@"\n';
+      writeFileSync(join(bin, program), script, { mode: 0o755 });
+      const originalPath = process.env["PATH"] ?? "";
+      expectKept(reason, {
+        PATH: `${bin}:${originalPath}`,
+        ORIGINAL_PATH: originalPath,
+        FAIL_GIT: command,
+        CHECK_WT: wt,
+        OUTPUT: output,
+      });
+    },
+    TEST_TIMEOUT,
+  );
 
   it(
     "--dry-run は何も消さない",
@@ -301,6 +370,8 @@ describe("マージ済みの片づけ（prune.sh）", () => {
     "マージ済みで誰も使っていなければ、worktree とブランチを消して戻し方を出す",
     () => {
       const { main, wt } = repoWithWorktree();
+      mkdirSync(join(wt, "node_modules"));
+      writeFileSync(join(wt, "node_modules", "fixture"), "");
       const sha = git(main, "rev-parse", "feat/1-trial");
       const r = prune(main, [{ branch: "feat/1-trial", oid: sha }]);
       expect(existsSync(wt)).toBe(false);
