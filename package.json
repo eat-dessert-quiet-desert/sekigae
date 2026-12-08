@@ -23,7 +23,7 @@
     "release": "bash scripts/release.sh",
     "compare": "cargo run --release --quiet -p sekigae-core --example compare",
     "typecheck": "tsc --noEmit",
-    "typecheck:web": "tsc --noEmit -p web",
+    "typecheck:web": "tsc -b web",
     "lint": "eslint --max-warnings 0 --cache-location node_modules/.cache/eslint/ .",
     "format": "prettier --write . && cargo fmt --all",
     "format:check": "prettier --check .",

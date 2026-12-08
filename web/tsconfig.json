@@ -1,8 +1,8 @@
 {
-  // 画面（ブラウザで動くコード）の型検査。リポジトリの道具は根の tsconfig.json が見る。
+  // 画面・Worker・テストの共通設定。実行場所ごとの大域と検査対象は各プロジェクトで指定する。
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023"],
     "module": "esnext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -15,7 +15,12 @@
     "noImplicitOverride": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["vite/client", "node"]
+    "types": []
   },
-  "include": ["src"]
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.worker.json" },
+    { "path": "./tsconfig.test.json" }
+  ]
 }
