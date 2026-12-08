@@ -9,6 +9,7 @@ export default defineConfig({
   root: "web",
   publicDir: "public",
   plugins: [tailwindcss()],
+  worker: { format: "es" },
   build: {
     outDir: "../dist",
     emptyOutDir: true,

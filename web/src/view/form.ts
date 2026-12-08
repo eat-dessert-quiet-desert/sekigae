@@ -1,10 +1,11 @@
 /**
  * 入力の画面。人数・卓数・回数を、数字と増減のボタンで選ぶ。範囲は Rust から受け取る（Engine）。
- * 下に卓の並びを図で出し、「何人の卓がいくつ」を文字で説明しない。
+ * 各卓の人数を卓記号と並べる。
  */
 import { Minus, Plus, Repeat, Users, UtensilsCrossed, type IconNode } from "lucide";
 import { clamp, type Engine, type Range, type Shape } from "../engine.ts";
 import { tableColor, tableName } from "../tables.ts";
+import { action } from "./action.ts";
 import { h, icon } from "./dom.ts";
 
 type Limits = Pick<Engine, "people" | "rounds" | "tables" | "tableSizes">;
@@ -46,111 +47,112 @@ export function normalize(limits: Limits, shape: Shape): Shape {
 
 export function createForm(limits: Limits, initial: Shape, onChange: (shape: Shape) => void = () => {}): FormView {
   let shape = normalize(limits, initial);
-  const inputs = new Map<keyof Shape, HTMLInputElement>();
-  const minus = new Map<keyof Shape, HTMLButtonElement>();
-  const plus = new Map<keyof Shape, HTMLButtonElement>();
-  const preview = h("div", {
-    class: "mt-1 flex flex-wrap justify-center gap-2 rounded-2xl bg-stone-50 p-3",
+  const preview = h("ul", {
+    class: "mt-1 flex flex-wrap justify-center gap-2 rounded-2xl bg-canvas p-3",
+    "aria-label": "各卓の人数",
     "data-preview": "",
   });
 
-  const [people, tables, rounds] = FIELDS.map((field) => {
+  const fields = FIELDS.map((field) => {
+    const id = `shape-${field.key}`;
+    const notice = h("p", { id: `${id}-notice`, role: "status", class: "text-meta text-error" });
     const input = h("input", {
+      id,
       type: "number",
       inputmode: "numeric",
-      "aria-label": field.label,
+      "aria-describedby": notice.id,
       class:
-        "h-11 w-11 rounded-lg bg-transparent text-center text-3xl font-bold tabular-nums focus-visible:outline-2 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+        "min-h-hit min-w-hit w-[2.2ch] rounded-lg bg-transparent text-center text-3xl font-bold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
     });
     const step = (glyph: IconNode, label: string, delta: number) => {
-      const button = h(
-        "button",
-        {
-          type: "button",
-          "aria-label": `${field.label}を${label}`,
-          class:
-            "grid size-11 place-items-center rounded-full bg-white text-stone-800 shadow-sm transition active:scale-95 disabled:bg-transparent disabled:opacity-30 disabled:shadow-none",
-        },
-        [icon(glyph)],
-      );
-      button.addEventListener("click", () => update({ ...shape, [field.key]: shape[field.key] + delta }));
+      const button = action({ label: `${field.label}を${label}`, glyph, variant: "quiet", iconOnly: true });
+      button.addEventListener("click", () => commit(shape[field.key] + delta));
       return button;
     };
     const less = step(Minus, "減らす", -1);
     const more = step(Plus, "増やす", 1);
-    input.addEventListener("change", () => update({ ...shape, [field.key]: Number(input.value) || 0 }));
-    inputs.set(field.key, input);
-    minus.set(field.key, less);
-    plus.set(field.key, more);
-    return h("div", { class: "flex items-center justify-between gap-2 py-2" }, [
-      icon(field.glyph, "ml-2 size-6 shrink-0 text-stone-600"),
-      h("div", { class: "flex items-center gap-1 rounded-full bg-stone-100 p-1" }, [
-        less,
-        h("label", { class: "flex items-baseline gap-1" }, [
-          input,
-          h("span", { class: "w-5 text-sm text-stone-500" }, [field.unit]),
+    function commit(raw: number): void {
+      const previous = shape;
+      const value = Number.isFinite(raw) ? raw : previous[field.key];
+      shape = normalize(limits, { ...previous, [field.key]: value });
+      const messages: string[] = [];
+      if (raw !== shape[field.key]) {
+        const { min, max } = rangeOf(limits, field.key, shape.people);
+        messages.push(
+          `${field.label}は${min}〜${max}${field.unit}の整数です。${shape[field.key]}${field.unit}にしました。`,
+        );
+      }
+      if (field.key === "people" && previous.tables !== shape.tables) {
+        messages.push(
+          `${shape.people}人で作れる卓数に合わせ、${previous.tables}卓から${shape.tables}卓に変更しました。`,
+        );
+      }
+      // 人数とともに卓数の範囲も変わる。以前の範囲を示す卓数側の説明は取り下げる。
+      if (previous.people !== shape.people) {
+        for (const item of fields) if (item.field.key === "tables") item.notice.textContent = "";
+      }
+      notice.textContent = messages.join(" ");
+      render();
+      onChange(shape);
+    }
+    input.addEventListener("change", () => commit(input.valueAsNumber));
+    const element = h("div", { class: "py-2" }, [
+      h("div", { class: "flex flex-wrap items-center justify-between gap-1" }, [
+        h("label", { for: id, class: "inline-flex items-center gap-1 font-bold text-ink" }, [
+          icon(field.glyph, "size-5 shrink-0 text-muted"),
+          field.label,
         ]),
-        more,
+        h(
+          "div",
+          { class: "ml-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full bg-canvas p-1" },
+          [less, input, h("span", { "aria-hidden": "true", class: "text-meta text-muted" }, [field.unit]), more],
+        ),
       ]),
+      notice,
     ]);
+    return { field, input, less, more, notice, element };
   });
 
   function render(): void {
-    for (const field of FIELDS) {
+    for (const { field, input, less, more } of fields) {
       const range = rangeOf(limits, field.key, shape.people);
       const value = shape[field.key];
-      const input = inputs.get(field.key);
-      if (input) {
-        input.value = String(value);
-        input.min = String(range.min);
-        input.max = String(range.max);
-      }
-      const less = minus.get(field.key);
-      const more = plus.get(field.key);
-      if (less) less.disabled = value <= range.min;
-      if (more) more.disabled = value >= range.max;
+      input.value = String(value);
+      input.min = String(range.min);
+      input.max = String(range.max);
+      less.disabled = value <= range.min;
+      more.disabled = value >= range.max;
     }
-    const sizes = limits.tableSizes(shape.people, shape.tables);
     preview.replaceChildren(
-      h("span", { class: "sr-only" }, [`各卓 ${sizes.join("・")} 人`]),
-      ...sizes.map((size, table) =>
-        h(
-          "div",
-          {
-            class: `flex flex-col items-center gap-1 rounded-2xl px-2 py-1.5 ${tableColor(table)}`,
-            "aria-hidden": "true",
-          },
-          [
-            h("span", { class: "text-xs font-bold" }, [tableName(table)]),
-            h(
-              "span",
-              { class: "grid grid-cols-4 gap-0.5" },
-              Array.from({ length: size }, () => h("span", { class: "size-1.5 rounded-full bg-current opacity-60" })),
-            ),
-          ],
+      ...limits
+        .tableSizes(shape.people, shape.tables)
+        .map((size, table) =>
+          h(
+            "li",
+            { class: `inline-flex items-baseline gap-1 rounded-control px-2 py-1 text-meta ${tableColor(table)}` },
+            [h("b", {}, [`${tableName(table)}卓`]), h("span", { class: "tabular-nums" }, [`${size}人`])],
+          ),
         ),
-      ),
     );
   }
 
-  function update(next: Shape): void {
-    shape = normalize(limits, next);
-    render();
-    onChange(shape);
-  }
-
   render();
+  const [people, tables, rounds] = fields;
   return {
     element: h(
       "section",
-      { class: "divide-y divide-stone-200 rounded-3xl bg-white px-4 shadow-sm", "aria-label": "会の大きさ" },
-      [h("div", { class: "pt-2 pb-3" }, [people, tables, preview]), h("div", { class: "py-1" }, [rounds])],
+      { class: "min-w-0 divide-y divide-track rounded-panel bg-surface px-4 shadow-sm", "aria-label": "会の大きさ" },
+      [
+        h("div", { class: "pt-2 pb-3" }, [people?.element, tables?.element, preview]),
+        h("div", { class: "py-1" }, [rounds?.element]),
+      ],
     ),
     get shape() {
       return shape;
     },
     set(next) {
       shape = normalize(limits, next);
+      for (const { notice } of fields) notice.textContent = "";
       render();
     },
   };

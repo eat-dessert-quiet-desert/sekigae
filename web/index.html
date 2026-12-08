@@ -11,15 +11,18 @@
     <meta name="theme-color" content="#f5f5f4" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
-  <body class="min-h-dvh bg-stone-100 font-sans text-stone-900 antialiased">
+  <body class="min-h-dvh bg-canvas font-sans text-ink antialiased">
     <header class="mx-auto flex max-w-md items-center gap-2 px-4 pt-4 pb-3">
       <img src="/favicon.svg" alt="" class="size-7" />
       <h1 class="text-lg font-bold tracking-tight">sekigae</h1>
     </header>
-    <main id="app" class="mx-auto grid max-w-md gap-3 px-4 pb-32"></main>
+    <main id="app" class="mx-auto grid max-w-md gap-3 px-4 pb-32">
+      <p role="status" class="loading text-meta text-muted">卓分けを読み込み中</p>
+      <noscript>卓分けを表示するには JavaScript を有効にしてください。</noscript>
+    </main>
     <nav
       id="bar"
-      class="fixed inset-x-0 bottom-0 mx-auto flex max-w-md gap-3 bg-linear-to-t from-stone-100 from-60% px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      class="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-md gap-3 bg-linear-to-t from-canvas from-60% px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]"
     ></nav>
     <div id="toast" role="status" aria-live="polite" class="flex items-center gap-2"></div>
     <script type="module" src="/src/main.ts"></script>

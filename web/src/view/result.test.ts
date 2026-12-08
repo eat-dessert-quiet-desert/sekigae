@@ -36,9 +36,13 @@ describe("結果（result.ts）", () => {
 
   it("卓ごとの表は、回ごとに全員を1回ずつ載せる", () => {
     const view = renderByTable(plan);
-    const rounds = view.querySelectorAll("section");
-    expect(rounds.length).toBe(plan.rounds);
-    for (const round of rounds) {
+    const select = view.querySelector("select")!;
+    for (let i = 0; i < plan.rounds; i++) {
+      select.value = String(i);
+      select.dispatchEvent(new Event("change"));
+      expect(view.querySelectorAll("section")).toHaveLength(1);
+      const round = view.querySelector("section")!;
+      expect(round.getAttribute("aria-label")).toBe(`${i + 1}回目`);
       const people = [...round.querySelectorAll("li span:last-child span")].map((s) => Number(s.textContent));
       expect(people.sort((a, b) => a - b)).toEqual(Array.from({ length: plan.people }, (_, i) => i + 1));
     }

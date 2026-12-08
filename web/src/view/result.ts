@@ -5,6 +5,7 @@
 import { Check, Dices, LayoutGrid, List, Sparkles } from "lucide";
 import { seatOf, type Plan } from "../engine.ts";
 import { tableColor, tableName } from "../tables.ts";
+import { action } from "./action.ts";
 import { h, icon } from "./dom.ts";
 
 export type Layout = "person" | "table";
@@ -23,33 +24,54 @@ const chip = (table: number) =>
 
 const millis = (ms: number) => `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
 
-function tile(
-  glyph: Parameters<typeof icon>[0],
-  pairs: number,
-  label: string,
-  ms: number | undefined,
-  strong: boolean,
-) {
+function tile({
+  kind,
+  pairs,
+  label,
+  ms,
+}: {
+  kind: "plan" | "lottery";
+  pairs: number;
+  label: string;
+  ms: number | undefined;
+}) {
+  const isPlan = kind === "plan";
   return h(
     "div",
     {
-      class: `flex flex-1 flex-col gap-1 rounded-3xl p-4 ${strong ? "bg-stone-900 text-white" : "bg-white text-stone-500"}`,
+      class: `min-w-0 flex-1 rounded-panel p-3 ${isPlan ? "bg-ink text-surface" : "bg-surface text-ink"}`,
     },
     [
-      h("span", { class: "flex items-center gap-1.5 text-xs" }, [icon(glyph, "size-4"), label]),
-      h("span", { class: "text-3xl font-bold tabular-nums" }, [
-        String(pairs),
-        h("span", { class: "ml-1 text-sm font-normal" }, ["組"]),
+      h("dl", {}, [
+        h("dt", { class: "flex items-center gap-1.5 text-meta" }, [
+          icon(isPlan ? Sparkles : Dices, "size-4 shrink-0"),
+          label,
+        ]),
+        h("dd", { class: "text-3xl font-bold tabular-nums" }, [
+          String(pairs),
+          h("span", { class: "ml-1 text-sm font-normal" }, ["組"]),
+        ]),
       ]),
-      ms !== undefined && h("span", { class: "text-xs tabular-nums opacity-70" }, [millis(ms)]),
+      ms !== undefined && h("span", { class: `text-meta tabular-nums ${isPlan ? "" : "text-muted"}` }, [millis(ms)]),
     ],
   );
 }
 
 export function renderStats(plan: Plan, comparison?: Comparison): HTMLElement {
   return h("div", { class: "flex gap-3", "data-stats": "" }, [
-    tile(Sparkles, plan.repeatedPairs, comparison ? "卓分けの重複ペア" : "重複ペア", comparison?.planMs, true),
-    comparison && tile(Dices, comparison.lottery.repeatedPairs, "くじ引きの重複ペア", comparison.lotteryMs, false),
+    tile({
+      kind: "plan",
+      label: comparison ? "卓分けの重複ペア" : "重複ペア",
+      pairs: plan.repeatedPairs,
+      ms: comparison?.planMs,
+    }),
+    comparison &&
+      tile({
+        kind: "lottery",
+        label: "くじ引きの重複ペア",
+        pairs: comparison.lottery.repeatedPairs,
+        ms: comparison.lotteryMs,
+      }),
   ]);
 }
 
@@ -60,14 +82,47 @@ export function renderByPerson(
 ): HTMLElement {
   const rounds = Array.from({ length: plan.rounds }, (_, round) => round);
   const head = h("tr", {}, [
-    h("th", { scope: "col", class: "pb-1 pl-2 text-left text-xs font-normal text-stone-500" }, ["番号"]),
+    h(
+      "th",
+      { scope: "col", class: "sticky left-0 z-10 bg-canvas pb-1 pl-2 text-left text-meta font-normal text-muted" },
+      ["番号"],
+    ),
     ...rounds.map((round) =>
-      h("th", { scope: "col", class: "pb-1 text-xs font-normal text-stone-500" }, [`${round + 1}回`]),
+      h("th", { scope: "col", class: "whitespace-nowrap px-1 pb-1 text-meta font-normal text-muted" }, [
+        `${round + 1}回`,
+      ]),
     ),
   ]);
   const table = h("table", { class: "w-full border-separate border-spacing-y-1", "data-layout": "person" }, [
     h("thead", {}, [head]),
   ]);
+  const select = h("select", { class: "min-h-hit min-w-hit rounded-control bg-surface px-2" }, [
+    h("option", { value: "" }, ["全員"]),
+    ...Array.from({ length: plan.people }, (_, i) => h("option", { value: i }, [`${i + 1}番`])),
+  ]);
+  const output = h("output", { class: "flex flex-wrap gap-2" });
+  const buttons: HTMLButtonElement[] = [];
+  function mark(person: number | undefined) {
+    if (selected !== undefined) buttons[selected]?.setAttribute("aria-pressed", "false");
+    selected = person;
+    select.value = person === undefined ? "" : String(person);
+    if (person !== undefined) buttons[person]?.setAttribute("aria-pressed", "true");
+    output.replaceChildren(
+      ...(person === undefined
+        ? []
+        : rounds.map((round) =>
+            h("span", { class: "inline-flex items-center gap-1 text-meta" }, [
+              `${round + 1}回`,
+              chip(seatOf(plan, round, person)),
+            ]),
+          )),
+    );
+  }
+  function choose(person: number | undefined) {
+    mark(person);
+    onSelect(person);
+  }
+  select.addEventListener("change", () => choose(select.value === "" ? undefined : Number(select.value)));
   const body = Array.from({ length: plan.people }, (_, person) => {
     const button = h(
       "button",
@@ -75,16 +130,16 @@ export function renderByPerson(
         type: "button",
         "aria-label": `${person + 1}番`,
         "aria-pressed": String(person === selected),
-        class: "group flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-l-xl px-1 tabular-nums",
+        class: "group flex min-h-hit min-w-hit items-center justify-center gap-1 rounded-l-xl px-1 tabular-nums",
       },
       [
         h(
           "span",
           {
             class:
-              "grid size-4 place-items-center rounded-full border border-stone-400 group-aria-pressed:border-white group-aria-pressed:bg-white",
+              "grid size-4 place-items-center rounded-full border border-muted group-aria-pressed:border-surface group-aria-pressed:bg-surface",
           },
-          [icon(Check, "invisible size-3 text-stone-900 group-aria-pressed:visible")],
+          [icon(Check, "invisible size-3 text-ink group-aria-pressed:visible")],
         ),
         String(person + 1),
       ],
@@ -93,69 +148,77 @@ export function renderByPerson(
       "tr",
       {
         class:
-          "cursor-pointer [&>*]:bg-white [&>*]:transition has-aria-pressed:[&>*]:bg-stone-900 has-aria-pressed:[&>th]:text-white",
+          "cursor-pointer [&>*]:bg-surface [&>*]:transition has-aria-pressed:[&>*]:bg-ink has-aria-pressed:[&>th]:text-surface",
       },
       [
-        h("th", { scope: "row", class: "w-12 rounded-l-xl text-sm" }, [button]),
+        h("th", { scope: "row", class: "sticky left-0 z-10 w-12 rounded-l-xl text-sm" }, [button]),
         ...rounds.map((round) =>
           h("td", { class: "py-1 text-center last:rounded-r-xl" }, [chip(seatOf(plan, round, person))]),
         ),
       ],
     );
-    row.addEventListener("click", () => {
-      const previous = table.querySelector('button[aria-pressed="true"]');
-      previous?.setAttribute("aria-pressed", "false");
-      if (previous !== button) button.setAttribute("aria-pressed", "true");
-      onSelect(previous === button ? undefined : person);
-    });
+    buttons.push(button);
+    row.addEventListener("click", () => choose(selected === person ? undefined : person));
     return row;
   });
   table.append(h("tbody", {}, body));
-  return table;
+  mark(selected);
+  return h("div", { class: "grid min-w-0 gap-2" }, [
+    h("label", { class: "flex items-center gap-2 font-bold" }, ["参加番号", select]),
+    output,
+    h(
+      "div",
+      { class: "min-w-0 max-w-full overflow-x-auto", role: "region", "aria-label": "参加者ごとの卓分け", tabindex: 0 },
+      [table],
+    ),
+  ]);
 }
 
-export function renderByTable(plan: Plan): HTMLElement {
-  return h(
-    "div",
-    { class: "flex flex-col gap-4", "data-layout": "table" },
-    Array.from({ length: plan.rounds }, (_, round) => {
-      const members = Array.from({ length: plan.tables }, () => [] as number[]);
-      for (let person = 0; person < plan.people; person++) members[seatOf(plan, round, person)]?.push(person);
-      return h("section", { class: "flex flex-col gap-2", "aria-label": `${round + 1}回目` }, [
-        h("h3", { class: "text-xs text-stone-500" }, [`${round + 1}回目`]),
-        h(
-          "ul",
-          { class: "grid grid-cols-2 gap-2" },
-          members.map((people, table) =>
-            h("li", { class: "flex items-start gap-2 rounded-2xl bg-white p-2" }, [
-              chip(table),
-              h(
-                "span",
-                { class: "flex flex-wrap gap-x-2 gap-y-0.5 pt-0.5 text-sm tabular-nums" },
-                people.map((person) => h("span", {}, [String(person + 1)])),
-              ),
-            ]),
-          ),
-        ),
-      ]);
-    }),
+export function renderByTable(plan: Plan, current = 0, onSelect: (round: number) => void = () => {}): HTMLElement {
+  const select = h(
+    "select",
+    { class: "min-h-hit min-w-hit rounded-control bg-surface px-2" },
+    Array.from({ length: plan.rounds }, (_, i) => h("option", { value: i }, [`${i + 1}回目`])),
   );
+  select.value = String(current);
+  function cards(round: number) {
+    const members = Array.from({ length: plan.tables }, () => [] as number[]);
+    for (let person = 0; person < plan.people; person++) members[seatOf(plan, round, person)]?.push(person);
+    return h("section", { class: "flex flex-col gap-2", "aria-label": `${round + 1}回目` }, [
+      h("h3", { class: "text-meta text-muted" }, [`${round + 1}回目`]),
+      h(
+        "ul",
+        { class: "grid grid-cols-2 gap-2" },
+        members.map((people, table) =>
+          h("li", { class: "flex items-start gap-2 rounded-2xl bg-surface p-2" }, [
+            chip(table),
+            h(
+              "span",
+              { class: "flex flex-wrap gap-x-2 gap-y-0.5 pt-0.5 text-sm tabular-nums" },
+              people.map((person) => h("span", {}, [String(person + 1)])),
+            ),
+          ]),
+        ),
+      ),
+    ]);
+  }
+  const panel = h("div", {}, [cards(current)]);
+  select.addEventListener("change", () => {
+    const round = Number(select.value);
+    panel.replaceChildren(cards(round));
+    onSelect(round);
+  });
+  return h("div", { class: "grid min-w-0 gap-2", "data-layout": "table" }, [
+    h("label", { class: "flex items-center gap-2 font-bold" }, ["回", select]),
+    panel,
+  ]);
 }
 
 /** 人ごと・卓ごとの切り替え。押している方を見た目で示す。 */
 export function renderLayoutSwitch(current: Layout, onSwitch: (layout: Layout) => void): HTMLElement {
-  const group = h("div", { role: "group", "aria-label": "卓分けの表示", class: "flex rounded-full bg-stone-200 p-1" });
+  const group = h("div", { role: "group", "aria-label": "卓分けの表示", class: "flex rounded-full bg-track p-1" });
   const option = (layout: Layout, label: string, glyph: Parameters<typeof icon>[0]) => {
-    const button = h(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": layout === current ? "true" : "false",
-        class:
-          "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full text-sm font-bold text-stone-600 transition active:scale-95 aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm",
-      },
-      [icon(glyph, "size-4"), label],
-    );
+    const button = action({ label, glyph, variant: "segment", pressed: current === layout });
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-pressed") === "true") return;
       group.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");

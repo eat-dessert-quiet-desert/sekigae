@@ -1,13 +1,51 @@
 @import "tailwindcss";
 
 @theme {
+  --color-canvas: #f5f5f4;
+  --color-surface: #fff;
+  --color-ink: #1c1917;
+  --color-muted: #57534e;
+  --color-track: #e7e5e4;
+  --color-focus: #1d4ed8;
+  --color-error: #881337;
+  --color-error-surface: #fff1f2;
+  --spacing-hit: 44px;
+  --spacing-action: max(44px, 3.5rem);
+  --radius-control: 0.75rem;
+  --radius-panel: 1.5rem;
+  --text-meta: 0.875rem;
+  --text-meta--line-height: 1.25rem;
   --font-sans: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-surface);
+  }
+
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline-color: Highlight;
+    }
+  }
 }
 
 /* 共有の結果などを短く知らせる帯。data-shown の間だけ出す。 */
 #toast {
-  @apply pointer-events-none fixed inset-x-0 bottom-28 mx-auto w-fit translate-y-2 rounded-full bg-stone-900 px-4 py-2 text-sm text-white opacity-0 transition;
+  @apply pointer-events-none fixed inset-x-0 bottom-28 z-30 mx-auto w-fit translate-y-2 rounded-full bg-ink px-4 py-2 text-sm text-surface opacity-0 transition;
 }
 #toast[data-shown] {
   @apply translate-y-0 opacity-100;
+}
+
+@media (scripting: none) {
+  .loading {
+    display: none;
+  }
+}
+
+html {
+  scroll-padding-block-end: calc(1.5rem + var(--spacing-action) + max(1rem, env(safe-area-inset-bottom)));
 }
