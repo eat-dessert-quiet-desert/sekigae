@@ -1,5 +1,5 @@
 /**
- * 走査テスト（ソースを読んで規約違反を落とすテスト）の土台。ファイルの集め方とコメントの除去を1箇所で決める。
+ * 走査テスト（ソースを読んで規約違反を落とすテスト）の土台。ファイルの集め方を1箇所で決める。
  *
  * なぜ1箇所か:
  *   集め方がテストごとに違うと「この規約はどこまで見ているか」が読めない（テストファイルを含むか・
@@ -9,9 +9,9 @@
  * テスト専用。アプリのコードから import しない。
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { constants, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import { CHILD_TIMEOUT_MS, childEnv } from "./child-env.ts";
 
 /** リポジトリの頂点（末尾 `/` 付き）。このファイルを `tests/lib/` に置く前提の `../../`。 */
@@ -55,7 +55,7 @@ function walk(dir: string, options: ScanOptions, out: string[]): void {
       walk(rel, options, out);
       continue;
     }
-    if (!EXTENSIONS[options.ext ?? "ts"].test(entry.name)) continue;
+    if (!entry.isFile() || !EXTENSIONS[options.ext ?? "ts"].test(entry.name)) continue;
     if (!options.includeTests && /\.test\.tsx?$/.test(entry.name)) continue;
     if (options.skipFiles?.includes(rel)) continue;
     out.push(rel);
@@ -84,16 +84,42 @@ export function sourceTexts(options: ScanOptions): { rel: string; text: string }
   return sourceFiles(options).map((rel) => ({ rel, text: readSource(rel) }));
 }
 
+/** 親がリンクや通常ファイルに置き換わった場合、Git の索引に残っている子は作業ツリーには無い。 */
+function readTrackedEntry(root: string, rel: string): string | undefined {
+  try {
+    let parent = root;
+    for (const part of rel.split("/").slice(0, -1)) {
+      parent = join(parent, part);
+      if (!lstatSync(parent).isDirectory()) return undefined;
+    }
+    const file = join(root, rel);
+    const entry = lstatSync(file);
+    if (entry.isSymbolicLink()) return readlinkSync(file, "utf8");
+    if (entry.isFile())
+      return readFileSync(file, { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NOFOLLOW });
+    return undefined;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return undefined;
+    // eslint-disable-next-line preserve-caught-error -- 元の例外には手元の絶対パスが入るため、公開ログには相対パスとエラーコードだけを出す。
+    throw new Error(`${rel} を読めない（${code ?? "原因不明"}）`);
+  }
+}
+
 /**
  * コミットされうるテキストファイル全部を「パス＋中身」で返す（コード・ドキュメント・設定を区別しない走査用）。
  *
  * 追跡しているものに加え、まだ `git add` していない新しいファイルも拾う（gitignore 済みは除く）。
- * コミットの前に落とせるようにするため。バイナリ（NUL を含むもの）と読めないもの（消したファイル・
- * ディレクトリを指すリンク）は落とす。`exclude` は見本を持つテスト自身を外すために使う。
+ * コミットの前に落とせるようにするため。バイナリ（NUL を含むもの）と削除済みのファイルは除く。
+ * シンボリックリンクでは Git が記録するリンク先の文字列を検査する。`exclude` は見本を持つテスト自身を外すために使う。
  */
-export function trackedTextFiles(options?: { exclude?: readonly string[] }): { rel: string; text: string }[] {
+export function trackedTextFiles(options?: {
+  exclude?: readonly string[];
+  root?: string;
+}): { rel: string; text: string }[] {
+  const root = options?.root ?? REPO_ROOT;
   const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
-    cwd: REPO_ROOT,
+    cwd: root,
     encoding: "utf8",
     env: childEnv(),
     timeout: CHILD_TIMEOUT_MS,
@@ -103,13 +129,8 @@ export function trackedTextFiles(options?: { exclude?: readonly string[] }): { r
     .filter((rel) => rel !== "" && !options?.exclude?.includes(rel));
   const out: { rel: string; text: string }[] = [];
   for (const rel of [...new Set(listed)]) {
-    let text: string;
-    try {
-      text = readFileSync(REPO_ROOT + rel, "utf8");
-    } catch {
-      continue;
-    }
-    if (!text.includes("\0")) out.push({ rel, text });
+    const text = readTrackedEntry(root, rel);
+    if (text !== undefined && !text.includes("\0")) out.push({ rel, text });
   }
   if (out.length === 0)
     throw new Error("コミットされうるテキストが1件も見つからない（走査テストが素通りしていないか確かめる）");
@@ -119,47 +140,4 @@ export function trackedTextFiles(options?: { exclude?: readonly string[] }): { r
 /** 文字の位置を1始まりの行番号にする（報告の `相対パス:行` 用）。 */
 export function lineOf(text: string, index: number): number {
   return text.slice(0, index).split("\n").length;
-}
-
-const stripped = new Map<string, string>();
-
-/**
- * コメントを空白に潰す（行番号と文字列は保つ）。
- *
- * 自作の正規表現や字句解析で書くと、正規表現リテラルの中の引用符（`/["']/`）を文字列の始まりと取り違え、
- * そこから後ろのコメントが丸ごと「実装」として読まれる。TypeScript で構文解析し、字句と字句のすき間
- * （空白とコメントしか入らない範囲）だけからコメントを拾う。正規表現・テンプレート・JSX のテキストは
- * 構文木の葉なので、中の `//` や引用符に釣られない。結果は中身を鍵に覚えておく。
- */
-export function stripComments(src: string, fileName = "source.tsx"): string {
-  const key = `${fileName}\0${src}`;
-  const cached = stripped.get(key);
-  if (cached !== undefined) return cached;
-  const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(fileName, src, ts.ScriptTarget.Latest, true, kind);
-  // 葉（字句）を順に並べ、字句の前後のすき間からコメントを拾う。行末のコメントは前の字句の「後ろ」に付くので両方を見る。
-  // JSX のテキストは葉だが中身は本文なので、その中と、その直前の字句の後ろは見ない。
-  const leaves: ts.Node[] = [];
-  const collect = (node: ts.Node): void => {
-    const children = node.getChildren(sf);
-    if (children.length === 0 || node.kind === ts.SyntaxKind.JsxText) leaves.push(node);
-    else for (const child of children) collect(child);
-  };
-  collect(sf);
-  const ranges = new Map<number, number>();
-  const add = (pos: number, end: number) => {
-    ranges.set(pos, end);
-  };
-  leaves.forEach((leaf, i) => {
-    if (leaf.kind === ts.SyntaxKind.JsxText) return;
-    ts.forEachLeadingCommentRange(src, leaf.pos, add);
-    if (leaves[i + 1]?.kind !== ts.SyntaxKind.JsxText) ts.forEachTrailingCommentRange(src, leaf.end, add);
-  });
-  // 位置は UTF-16 の添字。`u` の無い正規表現で1単位ずつ潰すので、絵文字があっても長さは変わらない。
-  let out = src;
-  for (const [pos, end] of [...ranges].sort((a, b) => b[0] - a[0])) {
-    out = out.slice(0, pos) + out.slice(pos, end).replace(/[^\n]/g, " ") + out.slice(end);
-  }
-  stripped.set(key, out);
-  return out;
 }

@@ -28,7 +28,7 @@ export function localPathOffenders(files: readonly { rel: string; text: string }
   return files.flatMap(({ rel, text }) =>
     PATTERNS.flatMap(({ name, re }) => {
       const found = re.exec(text);
-      return found ? [`${rel}:${lineOf(text, found.index)}（${name}: ${found[0]}）`] : [];
+      return found ? [`${rel}:${lineOf(text, found.index)}（${name}）`] : [];
     }),
   );
 }
@@ -41,9 +41,9 @@ describe("手元のマシンの場所をコミットしない", () => {
   it("走査が空振りしていない", () => {
     expect(files.length).toBeGreaterThan(50);
     expect(localPathOffenders([{ rel: "a.md", text: "x\n/Users/someone/dev/app" }])).toEqual([
-      "a.md:2（ユーザー名の入った絶対パス: /Users/someone）",
+      "a.md:2（ユーザー名の入った絶対パス）",
     ]);
-    expect(one("~/projects/app を開く")).toEqual(["x:1（ホームの下のフォルダ構成: ~/projects）"]);
+    expect(one("~/projects/app を開く")).toEqual(["x:1（ホームの下のフォルダ構成）"]);
     for (const sample of [
       "/home/someone/work",
       "C:\\Users\\someone",

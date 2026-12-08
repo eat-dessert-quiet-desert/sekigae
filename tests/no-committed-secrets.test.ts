@@ -21,38 +21,39 @@ const SELF = "tests/no-committed-secrets.test.ts";
 
 /** `requireDigit` は数字を含まない一致を捨てる印（英字だけの長い綴りは見本や英文のことが多い）。 */
 const SECRET_PATTERNS: readonly { name: string; re: RegExp; requireDigit?: true }[] = [
-  { name: "Anthropic / OpenAI の API キー", re: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{24,}/, requireDigit: true },
+  { name: "Anthropic / OpenAI の API キー", re: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{24,}/g, requireDigit: true },
   {
     name: "GitHub のトークン",
-    re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})/,
+    re: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})/g,
     requireDigit: true,
   },
-  { name: "AWS のアクセスキー", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
-  { name: "Slack のトークン", re: /\bxox[abprs]-[A-Za-z0-9-]{12,}/ },
-  { name: "Google の API キー", re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
-  { name: "秘密鍵のブロック", re: /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/ },
+  { name: "AWS のアクセスキー", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  { name: "Slack のトークン", re: /\bxox[abprs]-[A-Za-z0-9-]{12,}/g },
+  { name: "Google の API キー", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { name: "秘密鍵のブロック", re: /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/g },
   {
     name: "アカウント ID",
-    re: /\b(?:(?:CLOUDFLARE|CF)_ACCOUNT_ID|account_id|accountId)["']?\s*[:=]\s*["']?[0-9A-Fa-f]{32}(?![0-9A-Za-z])/,
+    re: /\b(?:(?:CLOUDFLARE|CF)_ACCOUNT_ID|account_id|accountId)["']?\s*[:=]\s*["']?[0-9A-Fa-f]{32}(?![0-9A-Za-z])/g,
   },
 ];
 
 /** 接続文字列のパスワード部。12文字以上で英字と数字が混ざるもの（生成された実物）だけを拾う。 */
-const CONNECTION_PASSWORD = /(?:postgres(?:ql)?|mysql|rediss?|mongodb(?:\+srv)?):\/\/[^\s:@/]+:([^\s:@/]{12,})@/;
+const CONNECTION_PASSWORD = /(?:postgres(?:ql)?|mysql|rediss?|mongodb(?:\+srv)?):\/\/[^\s:@/]+:([^\s:@/]{12,})@/g;
 
 export function secretOffenders(files: readonly { rel: string; text: string }[]): string[] {
   const offenders: string[] = [];
   for (const { rel, text } of files) {
     for (const p of SECRET_PATTERNS) {
-      const found = p.re.exec(text);
-      if (found && (!p.requireDigit || /[0-9]/.test(found[0]))) {
+      for (const found of text.matchAll(p.re)) {
+        if (p.requireDigit && !/[0-9]/.test(found[0])) continue;
         offenders.push(`${rel}:${lineOf(text, found.index)}（${p.name}）`);
       }
     }
-    const password = CONNECTION_PASSWORD.exec(text);
-    const value = password?.[1] ?? "";
-    if (password && !/[${}<>]/.test(value) && /[A-Za-z]/.test(value) && /[0-9]/.test(value)) {
-      offenders.push(`${rel}:${lineOf(text, password.index)}（接続文字列のパスワード）`);
+    for (const password of text.matchAll(CONNECTION_PASSWORD)) {
+      const value = password[1] ?? "";
+      if (!/[${}<>]/.test(value) && /[A-Za-z]/.test(value) && /[0-9]/.test(value)) {
+        offenders.push(`${rel}:${lineOf(text, password.index)}（接続文字列のパスワード）`);
+      }
     }
   }
   return offenders;
@@ -101,6 +102,21 @@ describe("鍵らしき文字列をコミットしない", () => {
     ]) {
       expect(one(allowed), allowed).toEqual([]);
     }
+  });
+
+  it.each([false, true])("許容する見本の前後にある該当行をすべて報告する（逆順 %s）", (reverse) => {
+    const token = "sk-proj-" + "A1".repeat(20);
+    const example = "sk-proj-" + "a".repeat(40);
+    const password = "postgres://fixture:" + "a1".repeat(8) + "@localhost/app";
+    const placeholder = "postgres://fixture:${DATABASE_PASSWORD}@localhost/app";
+    const candidates = [example, token, token, placeholder, password, password];
+    if (reverse) candidates.reverse();
+    const expected = candidates.flatMap((value, index) => {
+      if (value === token) return [`x:${index + 1}（Anthropic / OpenAI の API キー）`];
+      if (value === password) return [`x:${index + 1}（接続文字列のパスワード）`];
+      return [];
+    });
+    expect(one(candidates.join("\n")).sort()).toEqual(expected.sort());
   });
 
   it("コード・設定・ドキュメントに鍵が無い", () => {
