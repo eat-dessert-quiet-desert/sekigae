@@ -48,8 +48,8 @@ function tile(
 
 export function renderStats(plan: Plan, comparison?: Comparison): HTMLElement {
   return h("div", { class: "flex gap-3", "data-stats": "" }, [
-    tile(Sparkles, plan.repeatedPairs, "重複ペア", comparison?.planMs, true),
-    comparison && tile(Dices, comparison.lottery.repeatedPairs, "くじ引き", comparison.lotteryMs, false),
+    tile(Sparkles, plan.repeatedPairs, comparison ? "卓分けの重複ペア" : "重複ペア", comparison?.planMs, true),
+    comparison && tile(Dices, comparison.lottery.repeatedPairs, "くじ引きの重複ペア", comparison.lotteryMs, false),
   ]);
 }
 

@@ -18,9 +18,11 @@ proptest! {
         let found = optimize_with(shape, seed, 20_000);
         // Plan は作った時点で制約を確かめている。並びから作り直しても通ることを見る。
         prop_assert!(Plan::from_seats(shape, found.seats().to_vec()).is_ok());
-        let cost = score(&found).cost;
-        prop_assert!(cost <= score(&lottery(shape, seed)).cost);
-        prop_assert!(cost >= lower_bound(shape));
+        let result = score(&found);
+        let drawn = score(&lottery(shape, seed));
+        prop_assert!(result.cost <= drawn.cost);
+        prop_assert!(result.repeated_pairs <= drawn.repeated_pairs);
+        prop_assert!(result.cost >= lower_bound(shape));
     }
 
     #[test]

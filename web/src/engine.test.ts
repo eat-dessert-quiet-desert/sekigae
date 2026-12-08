@@ -37,6 +37,12 @@ describe("計算を呼ぶ口（engine.ts）", () => {
     }
   });
 
+  it("8人・3卓・8回で同卓が集中するくじ引きから始めても重複ペアを増やさない", () => {
+    const { plan, lottery } = engine.make({ people: 8, tables: 3, rounds: 8 }, 0);
+    expect(lottery.repeatedPairs).toBe(15);
+    expect(plan.repeatedPairs).toBeLessThanOrEqual(lottery.repeatedPairs);
+  });
+
   it("共有の文字列から同じ卓分けを開ける", () => {
     const { plan } = engine.make({ people: 12, tables: 3, rounds: 3 }, 11);
     const opened = engine.open(plan.code);

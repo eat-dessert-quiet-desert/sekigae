@@ -9,7 +9,7 @@ use rand::rngs::SmallRng;
 use rand::{RngExt, SeedableRng};
 
 use crate::lottery::deal;
-use crate::score::{lower_bound, score_from_counts, together_counts};
+use crate::score::{result_lower_bound, score_from_counts, together_counts};
 use crate::{Plan, Shape};
 
 /// 参加者1人・1回あたりの手数。2,000 から 10,000 まで測り、手数を増やしても重複がほとんど減らなくなる手前で止めた
@@ -32,7 +32,7 @@ pub fn iterations_for(shape: Shape) -> usize {
 
 /// 同じ `seed` のくじ引き（[`crate::lottery`]）から探し始め、[`iterations_for`] の手数だけ探す。
 ///
-/// 返す卓分けの [`crate::Score::cost`] は、同じ `seed` のくじ引き以下になる。
+/// 同じ `seed` のくじ引きの [`crate::Score::cost`] 以下の候補から、重複ペア数、次に cost が最小のものを返す。
 #[must_use]
 pub fn optimize(shape: Shape, seed: u64) -> Plan {
     optimize_with(shape, seed, iterations_for(shape))
@@ -48,13 +48,14 @@ pub fn optimize_with(shape: Shape, seed: u64, iterations: usize) -> Plan {
     let mut rng = SmallRng::seed_from_u64(seed);
     let start = deal(shape, &mut rng);
     let mut state = State::new(start);
-    let floor = lower_bound(shape);
-    let mut best_cost = state.cost;
+    let floor = result_lower_bound(shape);
+    let lottery_cost = state.cost;
+    let mut best_score = (state.repeated_pairs, state.cost);
     let mut best = state.seats.clone();
 
     let mut temperature = TEMPERATURE_START;
     for i in 0..iterations {
-        if best_cost == floor {
+        if best_score == floor {
             break;
         }
         if i % COOLING_STEP == 0 {
@@ -65,8 +66,9 @@ pub fn optimize_with(shape: Shape, seed: u64, iterations: usize) -> Plan {
         let delta = state.delta(mv);
         if delta <= 0 || rng.random::<f64>() < (-f64::from(delta) / temperature).exp() {
             state.apply(mv, delta);
-            if state.cost < best_cost {
-                best_cost = state.cost;
+            let candidate = (state.repeated_pairs, state.cost);
+            if state.cost <= lottery_cost && candidate < best_score {
+                best_score = candidate;
                 best.clone_from(&state.seats);
             }
         }
@@ -91,6 +93,7 @@ struct State {
     members: Vec<Vec<usize>>,
     /// `together[a * people + b]` = ペアの同卓の回数。
     together: Vec<u8>,
+    repeated_pairs: u32,
     cost: u32,
 }
 
@@ -99,7 +102,7 @@ impl State {
         let shape = plan.shape();
         let (people, tables) = (shape.people(), shape.tables());
         let together = together_counts(&plan);
-        let cost = score_from_counts(people, &together).cost;
+        let score = score_from_counts(people, &together);
         let seats = plan.into_seats();
         let mut members = vec![Vec::new(); shape.rounds() * tables];
         for (round, row) in seats.chunks_exact(people).enumerate() {
@@ -107,7 +110,7 @@ impl State {
                 members[round * tables + usize::from(table)].push(person);
             }
         }
-        Self { people, tables, seats, members, together, cost }
+        Self { people, tables, seats, members, together, repeated_pairs: score.repeated_pairs, cost: score.cost }
     }
 
     fn table_of(&self, round: usize, person: usize) -> usize {
@@ -154,9 +157,11 @@ impl State {
     fn bump(&mut self, x: usize, y: usize, up: bool) {
         let (i, j) = (x * self.people + y, y * self.people + x);
         if up {
+            self.repeated_pairs += u32::from(self.together[i] == 1);
             self.together[i] += 1;
             self.together[j] += 1;
         } else {
+            self.repeated_pairs -= u32::from(self.together[i] == 2);
             self.together[i] -= 1;
             self.together[j] -= 1;
         }
@@ -193,6 +198,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::{lottery, score};
 
@@ -205,10 +212,11 @@ mod tests {
             let mv = state.random_move(&mut rng);
             let delta = state.delta(mv);
             state.apply(mv, delta);
+            let plan = Plan::from_seats(shape, state.seats.clone()).unwrap();
+            let checked = score(&plan);
+            assert_eq!((state.repeated_pairs, state.cost), (checked.repeated_pairs, checked.cost));
+            assert_eq!(state.together, together_counts(&plan));
         }
-        let plan = Plan::from_seats(shape, state.seats.clone()).unwrap();
-        assert_eq!(state.cost, score(&plan).cost);
-        assert_eq!(state.together, together_counts(&plan));
     }
 
     #[test]
@@ -217,15 +225,15 @@ mod tests {
         assert_eq!(score(&optimize(shape, 1)).repeated_pairs, 0);
     }
 
-    /// 1回目を固定し（参加者の番号の付け替えで、どの卓分けも1回目をこの形にできる）、残りの回を総当たりして最小の cost を出す。
-    fn exhaustive_floor(shape: Shape) -> u32 {
+    /// 1回目を固定し（参加者・卓の番号を付け替えればこの形にできる）、残りの回を総当たりして評価を列挙する。
+    fn exhaustive_scores(shape: Shape) -> BTreeSet<(u32, u32)> {
         let people = shape.people();
         let first: Vec<u8> = (0..people).map(|p| (p * shape.tables() / people) as u8).collect();
         let rows = balanced_rows(shape);
-        let mut best = u32::MAX;
+        let mut scores = BTreeSet::new();
         let mut stack = vec![first];
-        search(shape, &rows, &mut stack, &mut best);
-        best
+        search(shape, &rows, &mut stack, &mut scores);
+        scores
     }
 
     fn balanced_rows(shape: Shape) -> Vec<Vec<u8>> {
@@ -254,15 +262,16 @@ mod tests {
             .collect()
     }
 
-    fn search(shape: Shape, rows: &[Vec<u8>], stack: &mut Vec<Vec<u8>>, best: &mut u32) {
+    fn search(shape: Shape, rows: &[Vec<u8>], stack: &mut Vec<Vec<u8>>, scores: &mut BTreeSet<(u32, u32)>) {
         if stack.len() == shape.rounds() {
             let plan = Plan::from_seats(shape, stack.concat()).unwrap();
-            *best = (*best).min(score(&plan).cost);
+            let found = score(&plan);
+            scores.insert((found.repeated_pairs, found.cost));
             return;
         }
         for row in rows {
             stack.push(row.clone());
-            search(shape, rows, stack, best);
+            search(shape, rows, stack, scores);
             stack.pop();
         }
     }
@@ -271,10 +280,14 @@ mod tests {
     fn 総当たりで確かめた最小値に届く() {
         for (people, tables, rounds) in [(6, 2, 3), (6, 2, 4), (6, 3, 3), (7, 2, 3), (8, 2, 4), (8, 4, 2)] {
             let shape = Shape::new(people, tables, rounds).unwrap();
-            let floor = exhaustive_floor(shape);
-            assert!(floor >= lower_bound(shape));
+            let scores = exhaustive_scores(shape);
+            let (pair_floor, cost_floor) = result_lower_bound(shape);
+            assert!(scores.iter().all(|&(pairs, cost)| pairs >= pair_floor && cost >= cost_floor));
             for seed in 0..3 {
-                assert_eq!(score(&optimize(shape, seed)).cost, floor, "{people}人・{tables}卓・{rounds}回 seed {seed}");
+                let lottery_cost = score(&lottery(shape, seed)).cost;
+                let best = scores.iter().find(|&&(_, cost)| cost <= lottery_cost).unwrap();
+                let found = score(&optimize(shape, seed));
+                assert_eq!((found.repeated_pairs, found.cost), *best, "{people}人・{tables}卓・{rounds}回 seed {seed}");
             }
         }
     }
