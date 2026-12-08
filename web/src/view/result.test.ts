@@ -17,16 +17,21 @@ describe("結果（result.ts）", () => {
     expect(third).toEqual(Array.from({ length: plan.rounds }, (_, round) => tableName(seatOf(plan, round, 2))));
   });
 
-  it("行を押すか Enter でその人を選び、選んだ行は印が付く", () => {
+  it("行または番号ボタンで参加者を選び、同じ番号をもう一度押すと解除する", () => {
     const onSelect = vi.fn();
     const table = renderByPerson(plan, 3, onSelect);
     const rows = [...table.querySelectorAll<HTMLElement>("tbody tr")];
-    expect(
-      rows.filter((row) => row.getAttribute("aria-selected") === "true").map((row) => row.dataset["person"]),
-    ).toEqual(["3"]);
-    rows[1]?.click();
-    rows[4]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    expect(onSelect.mock.calls).toEqual([[1], [4]]);
+    const pressed = () => [...table.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent);
+    expect(pressed()).toEqual(["4"]);
+    rows[1]?.querySelector("td")?.click();
+    expect(pressed()).toEqual(["2"]);
+    const fifth = rows[4]?.querySelector("button");
+    expect(fifth?.getAttribute("aria-label")).toBe("5番");
+    fifth?.click();
+    expect(pressed()).toEqual(["5"]);
+    fifth?.click();
+    expect(pressed()).toEqual([]);
+    expect(onSelect.mock.calls).toEqual([[1], [4], [undefined]]);
   });
 
   it("卓ごとの表は、回ごとに全員を1回ずつ載せる", () => {
@@ -54,5 +59,7 @@ describe("結果（result.ts）", () => {
     expect(table?.getAttribute("aria-pressed")).toBe("false");
     table?.click();
     expect(onSwitch).toHaveBeenCalledWith("table");
+    expect(table?.getAttribute("aria-pressed")).toBe("true");
+    expect(person?.getAttribute("aria-pressed")).toBe("false");
   });
 });

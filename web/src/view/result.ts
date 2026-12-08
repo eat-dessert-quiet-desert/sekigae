@@ -2,7 +2,7 @@
  * 結果の画面。表は「行が参加者・列が回」（人ごと）と、回ごとの卓のメンバー（卓ごと）の2つ。
  * 人ごとの表は行を押すとその人の行が目立ち、各回どの卓へ行けばよいかを1行で追える。
  */
-import { Dices, Sparkles } from "lucide";
+import { Check, Dices, LayoutGrid, List, Sparkles } from "lucide";
 import { seatOf, type Plan } from "../engine.ts";
 import { tableColor, tableName } from "../tables.ts";
 import { h, icon } from "./dom.ts";
@@ -56,48 +56,62 @@ export function renderStats(plan: Plan, comparison?: Comparison): HTMLElement {
 export function renderByPerson(
   plan: Plan,
   selected: number | undefined,
-  onSelect: (person: number) => void,
+  onSelect: (person: number | undefined) => void,
 ): HTMLElement {
   const rounds = Array.from({ length: plan.rounds }, (_, round) => round);
   const head = h("tr", {}, [
-    h("th", { scope: "col", class: "sr-only" }, ["番号"]),
+    h("th", { scope: "col", class: "pb-1 pl-2 text-left text-xs font-normal text-stone-500" }, ["番号"]),
     ...rounds.map((round) =>
       h("th", { scope: "col", class: "pb-1 text-xs font-normal text-stone-500" }, [`${round + 1}回`]),
     ),
   ]);
+  const table = h("table", { class: "w-full border-separate border-spacing-y-1", "data-layout": "person" }, [
+    h("thead", {}, [head]),
+  ]);
   const body = Array.from({ length: plan.people }, (_, person) => {
+    const button = h(
+      "button",
+      {
+        type: "button",
+        "aria-label": `${person + 1}番`,
+        "aria-pressed": String(person === selected),
+        class: "group flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-l-xl px-1 tabular-nums",
+      },
+      [
+        h(
+          "span",
+          {
+            class:
+              "grid size-4 place-items-center rounded-full border border-stone-400 group-aria-pressed:border-white group-aria-pressed:bg-white",
+          },
+          [icon(Check, "invisible size-3 text-stone-900 group-aria-pressed:visible")],
+        ),
+        String(person + 1),
+      ],
+    );
     const row = h(
       "tr",
       {
-        tabindex: 0,
-        "aria-selected": person === selected ? "true" : "false",
-        "data-person": person,
         class:
-          "cursor-pointer outline-none [&>*]:transition aria-selected:[&>*]:bg-stone-900 aria-selected:[&>th]:text-white focus-visible:[&>*]:ring-2 focus-visible:[&>*]:ring-stone-900",
+          "cursor-pointer [&>*]:bg-white [&>*]:transition has-aria-pressed:[&>*]:bg-stone-900 has-aria-pressed:[&>th]:text-white",
       },
       [
-        h("th", { scope: "row", class: "rounded-l-xl bg-white py-1 pl-2 pr-1 text-left text-sm tabular-nums" }, [
-          String(person + 1),
-        ]),
+        h("th", { scope: "row", class: "w-12 rounded-l-xl text-sm" }, [button]),
         ...rounds.map((round) =>
-          h("td", { class: "bg-white py-1 text-center last:rounded-r-xl" }, [chip(seatOf(plan, round, person))]),
+          h("td", { class: "py-1 text-center last:rounded-r-xl" }, [chip(seatOf(plan, round, person))]),
         ),
       ],
     );
-    const choose = () => onSelect(person);
-    row.addEventListener("click", choose);
-    row.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        choose();
-      }
+    row.addEventListener("click", () => {
+      const previous = table.querySelector('button[aria-pressed="true"]');
+      previous?.setAttribute("aria-pressed", "false");
+      if (previous !== button) button.setAttribute("aria-pressed", "true");
+      onSelect(previous === button ? undefined : person);
     });
     return row;
   });
-  return h("table", { class: "w-full border-separate border-spacing-y-1", "data-layout": "person" }, [
-    h("thead", {}, [head]),
-    h("tbody", {}, body),
-  ]);
+  table.append(h("tbody", {}, body));
+  return table;
 }
 
 export function renderByTable(plan: Plan): HTMLElement {
@@ -130,22 +144,26 @@ export function renderByTable(plan: Plan): HTMLElement {
 
 /** 人ごと・卓ごとの切り替え。押している方を見た目で示す。 */
 export function renderLayoutSwitch(current: Layout, onSwitch: (layout: Layout) => void): HTMLElement {
-  const option = (layout: Layout, label: string) => {
+  const group = h("div", { role: "group", "aria-label": "卓分けの表示", class: "flex rounded-full bg-stone-200 p-1" });
+  const option = (layout: Layout, label: string, glyph: Parameters<typeof icon>[0]) => {
     const button = h(
       "button",
       {
         type: "button",
         "aria-pressed": layout === current ? "true" : "false",
         class:
-          "flex-1 rounded-full py-2 text-sm font-bold text-stone-500 transition aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm",
+          "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full text-sm font-bold text-stone-600 transition active:scale-95 aria-pressed:bg-white aria-pressed:text-stone-900 aria-pressed:shadow-sm",
       },
-      [label],
+      [icon(glyph, "size-4"), label],
     );
-    button.addEventListener("click", () => onSwitch(layout));
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-pressed") === "true") return;
+      group.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", "true");
+      onSwitch(layout);
+    });
     return button;
   };
-  return h("div", { class: "flex rounded-full bg-stone-200 p-1" }, [
-    option("person", "人ごと"),
-    option("table", "卓ごと"),
-  ]);
+  group.append(option("person", "人ごと", List), option("table", "卓ごと", LayoutGrid));
+  return group;
 }

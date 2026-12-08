@@ -49,15 +49,18 @@ export function createForm(limits: Limits, initial: Shape, onChange: (shape: Sha
   const inputs = new Map<keyof Shape, HTMLInputElement>();
   const minus = new Map<keyof Shape, HTMLButtonElement>();
   const plus = new Map<keyof Shape, HTMLButtonElement>();
-  const preview = h("div", { class: "mt-5 flex flex-wrap justify-center gap-2", "data-preview": "" });
+  const preview = h("div", {
+    class: "mt-1 flex flex-wrap justify-center gap-2 rounded-2xl bg-stone-50 p-3",
+    "data-preview": "",
+  });
 
-  const rows = FIELDS.map((field) => {
+  const [people, tables, rounds] = FIELDS.map((field) => {
     const input = h("input", {
       type: "number",
       inputmode: "numeric",
       "aria-label": field.label,
       class:
-        "w-16 bg-transparent text-center text-3xl font-bold tabular-nums outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-stone-900 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+        "h-11 w-11 rounded-lg bg-transparent text-center text-3xl font-bold tabular-nums focus-visible:outline-2 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
     });
     const step = (glyph: IconNode, label: string, delta: number) => {
       const button = h(
@@ -66,7 +69,7 @@ export function createForm(limits: Limits, initial: Shape, onChange: (shape: Sha
           type: "button",
           "aria-label": `${field.label}を${label}`,
           class:
-            "grid size-11 place-items-center rounded-full bg-stone-100 text-stone-700 transition active:scale-95 disabled:opacity-30",
+            "grid size-11 place-items-center rounded-full bg-white text-stone-800 shadow-sm transition active:scale-95 disabled:bg-transparent disabled:opacity-30 disabled:shadow-none",
         },
         [icon(glyph)],
       );
@@ -79,9 +82,9 @@ export function createForm(limits: Limits, initial: Shape, onChange: (shape: Sha
     inputs.set(field.key, input);
     minus.set(field.key, less);
     plus.set(field.key, more);
-    return h("div", { class: "flex items-center gap-3 py-2" }, [
-      h("span", { class: "grid size-10 place-items-center rounded-xl bg-stone-900 text-white" }, [icon(field.glyph)]),
-      h("div", { class: "ml-auto flex items-center gap-2" }, [
+    return h("div", { class: "flex items-center justify-between gap-2 py-2" }, [
+      icon(field.glyph, "ml-2 size-6 shrink-0 text-stone-600"),
+      h("div", { class: "flex items-center gap-1 rounded-full bg-stone-100 p-1" }, [
         less,
         h("label", { class: "flex items-baseline gap-1" }, [
           input,
@@ -138,10 +141,11 @@ export function createForm(limits: Limits, initial: Shape, onChange: (shape: Sha
 
   render();
   return {
-    element: h("section", { class: "rounded-3xl bg-white p-4 shadow-sm", "aria-label": "会の大きさ" }, [
-      ...rows,
-      preview,
-    ]),
+    element: h(
+      "section",
+      { class: "divide-y divide-stone-200 rounded-3xl bg-white px-4 shadow-sm", "aria-label": "会の大きさ" },
+      [h("div", { class: "pt-2 pb-3" }, [people, tables, preview]), h("div", { class: "py-1" }, [rounds])],
+    ),
     get shape() {
       return shape;
     },
