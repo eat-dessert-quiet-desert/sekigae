@@ -43,6 +43,10 @@ worktree を作る・消すのは `WorktreeCreate` / `WorktreeRemove` のフッ�
 `.codex/hooks.json` は変えない。Codex は hook の宣言が変わるたびに、人の信頼（`/hooks`）をやり直させるため。
 Codex には WorktreeCreate のフックが無いので、worktree は `pnpm wt:new` で作る（Codex アプリの worktree 機能では依存と git のフックが揃わない）。
 
+画面の確認には、信頼済みのプロジェクトの `.codex/config.toml` に登録した Playwright MCP を使う。
+初回にブラウザが見つからないときは、同ファイルの `@playwright/mcp` の版を使い、`npx --yes @playwright/mcp@<版> install-browser chrome-for-testing` で導入する。
+確認用の worktree で新しい Codex セッションを開くと、そのセッション専用のブラウザで skill `verify-ui` の手順を実行できる。
+
 ## 出し先（Claude か Codex か）
 
 `node scripts/delegate-target.ts` が、Codex の CLI があって使用率が 80% 未満なら `codex`、それ以外は `claude` を返す。
