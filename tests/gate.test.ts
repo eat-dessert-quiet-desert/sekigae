@@ -16,6 +16,7 @@ const STEPS = [
   "lint",
   "web:test",
   "web:build",
+  "web:dist",
   "typecheck",
   "test",
   "test:shell",
@@ -54,6 +55,7 @@ describe("品質ゲートの入口", () => {
 
   it("画面の工程は、計算を WebAssembly に組んでから回す", () => {
     const wasm = gate.indexOf("step web:wasm");
+    expect(gate.indexOf("step web:dist ")).toBeGreaterThan(gate.indexOf("step web:build "));
     for (const name of ["web:typecheck", "lint", "web:test", "web:build"]) {
       expect(gate.indexOf(`step ${name} `), name).toBeGreaterThan(wasm);
     }

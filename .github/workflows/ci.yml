@@ -97,5 +97,8 @@ jobs:
           WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen.outputs.version }}
         run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
 
+      - name: 配信用の検査に使う Chromium を用意する
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
       - name: 品質ゲート
         run: pnpm gate
