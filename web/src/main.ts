@@ -3,7 +3,7 @@
  * フラグメントが変わるたびに描き直すので、戻る操作・再読み込み・共有リンクのどれでも同じ表になる。
  */
 import "./style.css";
-import { Dices, Pencil, Share2 } from "lucide";
+import { Check, CircleAlert, Dices, LoaderCircle, Pencil, Share2, Sparkles, type IconNode } from "lucide";
 import { loadEngine, type Engine, type Made, type Plan, type Shape } from "./engine.ts";
 import { codeFromHash, linkFor, shareLink } from "./share.ts";
 import { h, icon } from "./view/dom.ts";
@@ -22,16 +22,43 @@ const primary =
 const secondary =
   "grid size-14 place-items-center rounded-full bg-white text-stone-900 shadow-sm transition active:scale-95 disabled:opacity-40";
 
-function say(message: string): void {
+let toastTimer: number | undefined;
+
+function say(message: string, glyph: IconNode): void {
   if (!toast) return;
-  toast.textContent = message;
+  window.clearTimeout(toastTimer);
+  toast.replaceChildren(icon(glyph, "size-4 shrink-0"), message);
   toast.dataset["shown"] = "";
-  window.setTimeout(() => delete toast.dataset["shown"], TOAST_MS);
+  toastTimer = window.setTimeout(() => delete toast.dataset["shown"], TOAST_MS);
 }
 
-/** 重い計算の前に、押した見た目を一度描かせてから回す。 */
-function afterPaint(run: () => void): void {
-  requestAnimationFrame(() => window.setTimeout(run, 0));
+function errorNotice(message: string): HTMLElement {
+  return h("p", { role: "alert", class: "flex items-center gap-2 rounded-2xl bg-rose-50 p-3 text-sm text-rose-900" }, [
+    icon(CircleAlert, "size-5 shrink-0"),
+    message,
+  ]);
+}
+
+/** 同期計算に入る前に、押したボタンの処理中表示を描かせる。 */
+function calculate(button: HTMLButtonElement, run: () => void): void {
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  const glyph = button.querySelector("svg");
+  const spinner = icon(LoaderCircle, "size-5 motion-safe:animate-spin");
+  glyph?.replaceWith(spinner);
+  requestAnimationFrame(() =>
+    window.setTimeout(() => {
+      if (!button.isConnected) return;
+      try {
+        run();
+      } catch {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        if (glyph) spinner.replaceWith(glyph);
+        say("卓分けを作れませんでした", CircleAlert);
+      }
+    }, 0),
+  );
 }
 
 function start(engine: Engine): void {
@@ -51,20 +78,9 @@ function start(engine: Engine): void {
 
   function showInput(broken: boolean): void {
     form.set(shape);
-    const button = h("button", { type: "button", class: primary }, ["卓分けを作る"]);
-    button.addEventListener("click", () => {
-      button.disabled = true;
-      button.setAttribute("aria-busy", "true");
-      afterPaint(make);
-    });
-    app?.replaceChildren(
-      broken
-        ? h("p", { role: "alert", class: "mb-3 rounded-2xl bg-rose-50 p-3 text-sm text-rose-900" }, [
-            "このリンクの卓分けは開けません",
-          ])
-        : "",
-      form.element,
-    );
+    const button = h("button", { type: "button", class: primary }, [icon(Sparkles), "卓分けを作る"]);
+    button.addEventListener("click", () => calculate(button, make));
+    app?.replaceChildren(...(broken ? [errorNotice("このリンクの卓分けは開けません")] : []), form.element);
     bar?.replaceChildren(button);
   }
 
@@ -76,7 +92,7 @@ function start(engine: Engine): void {
       {
         type: "button",
         "aria-label": "人数・卓数・回数を変える",
-        class: "ml-auto grid size-10 place-items-center rounded-full bg-white shadow-sm",
+        class: "ml-auto grid size-11 place-items-center rounded-full bg-white shadow-sm transition active:scale-95",
       },
       [icon(Pencil, "size-4")],
     );
@@ -98,24 +114,23 @@ function start(engine: Engine): void {
       edit,
     ]);
     const table = () =>
-      layout === "person"
-        ? renderByPerson(plan, selected, (person) => {
-            selected = selected === person ? undefined : person;
-            route();
-          })
-        : renderByTable(plan);
+      layout === "person" ? renderByPerson(plan, selected, (person) => (selected = person)) : renderByTable(plan);
+    const panel = h("div", { class: "min-w-0 overflow-x-auto" }, [table()]);
     const switcher = renderLayoutSwitch(layout, (next) => {
       layout = next;
-      route();
+      panel.replaceChildren(table());
     });
     app?.replaceChildren(
-      h("div", { class: "flex flex-col gap-4" }, [summary, renderStats(plan, comparison), switcher, table()]),
+      h("div", { class: "flex min-w-0 flex-col gap-4" }, [
+        summary,
+        h("div", { class: "grid gap-2" }, [switcher, panel]),
+        renderStats(plan, comparison),
+      ]),
     );
 
     const again = h("button", { type: "button", "aria-label": "別の卓分けを作る", class: secondary }, [icon(Dices)]);
     again.addEventListener("click", () => {
-      again.disabled = true;
-      afterPaint(() => {
+      calculate(again, () => {
         made = engine.make(shape);
         selected = undefined;
         history.replaceState(null, "", `#${made.plan.code}`);
@@ -124,9 +139,12 @@ function start(engine: Engine): void {
     });
     const share = h("button", { type: "button", class: primary }, [icon(Share2), "共有"]);
     share.addEventListener("click", () => {
-      void shareLink(linkFor(plan.code, location)).then((how) => {
-        if (how === "copied") say("リンクをコピーしました");
-      });
+      void shareLink(linkFor(plan.code, location)).then(
+        (how) => {
+          if (how === "copied") say("リンクをコピーしました", Check);
+        },
+        () => say("リンクを共有できませんでした", CircleAlert),
+      );
     });
     bar?.replaceChildren(again, share);
   }
@@ -145,9 +163,5 @@ function start(engine: Engine): void {
 }
 
 loadEngine().then(start, () => {
-  app?.replaceChildren(
-    h("p", { role: "alert", class: "rounded-2xl bg-rose-50 p-3 text-sm text-rose-900" }, [
-      "このブラウザでは卓分けを計算できません",
-    ]),
-  );
+  app?.replaceChildren(errorNotice("このブラウザでは卓分けを計算できません"));
 });
