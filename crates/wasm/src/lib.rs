@@ -69,8 +69,18 @@ impl Sheet {
     }
 }
 
-fn shape(people: u32, tables: u32, rounds: u32) -> Result<Shape, JsError> {
-    Shape::new(people as usize, tables as usize, rounds as usize).map_err(|e| JsError::new(&e.to_string()))
+fn exact_u32(value: f64) -> Result<u32, JsError> {
+    if value.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&value) {
+        return Err(JsError::new("0以上の整数を指定してください"));
+    }
+    // 符号・小数部・上限は変換前に確かめた。
+    #[allow(clippy::cast_sign_loss)]
+    Ok(value as u32)
+}
+
+fn shape(people: f64, tables: f64, rounds: f64) -> Result<Shape, JsError> {
+    Shape::new(exact_u32(people)? as usize, exact_u32(tables)? as usize, exact_u32(rounds)? as usize)
+        .map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// 単純なくじ引き（比べる相手）。
@@ -79,7 +89,7 @@ fn shape(people: u32, tables: u32, rounds: u32) -> Result<Shape, JsError> {
 ///
 /// 人数・卓数・回数が範囲の外。
 #[wasm_bindgen(js_name = drawLottery)]
-pub fn draw_lottery(people: u32, tables: u32, rounds: u32, seed: u32) -> Result<Sheet, JsError> {
+pub fn draw_lottery(people: f64, tables: f64, rounds: f64, seed: u32) -> Result<Sheet, JsError> {
     Ok(Sheet::new(lottery(shape(people, tables, rounds)?, u64::from(seed))))
 }
 
@@ -89,7 +99,7 @@ pub fn draw_lottery(people: u32, tables: u32, rounds: u32, seed: u32) -> Result<
 ///
 /// 人数・卓数・回数が範囲の外。
 #[wasm_bindgen(js_name = findPlan)]
-pub fn find_plan(people: u32, tables: u32, rounds: u32, seed: u32) -> Result<Sheet, JsError> {
+pub fn find_plan(people: f64, tables: f64, rounds: f64, seed: u32) -> Result<Sheet, JsError> {
     Ok(Sheet::new(optimize(shape(people, tables, rounds)?, u64::from(seed))))
 }
 
@@ -109,8 +119,8 @@ pub fn open_code(text: &str) -> Result<Sheet, JsError> {
 ///
 /// 人数・卓数が範囲の外。
 #[wasm_bindgen(js_name = tableSizes)]
-pub fn table_sizes(people: u32, tables: u32) -> Result<Vec<u8>, JsError> {
-    let shape = shape(people, tables, ROUNDS_MIN as u32)?;
+pub fn table_sizes(people: f64, tables: f64) -> Result<Vec<u8>, JsError> {
+    let shape = shape(people, tables, ROUNDS_MIN as f64)?;
     Ok(shape.table_sizes().into_iter().map(|s| s as u8).collect())
 }
 
@@ -120,6 +130,13 @@ pub struct Limits;
 
 #[wasm_bindgen]
 impl Limits {
+    /// 共有文字列を UTF-8 で転送する際の上限。
+    #[wasm_bindgen(js_name = maxCodeBytes)]
+    #[must_use]
+    pub fn max_code_bytes() -> u32 {
+        code::MAX_CODE_BYTES as u32
+    }
+
     #[wasm_bindgen(js_name = peopleMin)]
     #[must_use]
     pub fn people_min() -> u32 {
@@ -138,10 +155,12 @@ impl Limits {
         TABLES_MIN as u32
     }
 
+    /// # Errors
+    ///
+    /// 人数が u32 で正確に表せる整数でない。
     #[wasm_bindgen(js_name = tablesMax)]
-    #[must_use]
-    pub fn tables_max(people: u32) -> u32 {
-        tables_max_for(people as usize) as u32
+    pub fn tables_max(people: f64) -> Result<u32, JsError> {
+        Ok(tables_max_for(exact_u32(people)? as usize) as u32)
     }
 
     #[wasm_bindgen(js_name = roundsMin)]

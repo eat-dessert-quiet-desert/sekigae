@@ -77,6 +77,8 @@ function randomSeed(): number {
 /** wasm を読み込む。テストでは wasm のバイト列を渡す。 */
 export async function loadEngine(input?: InitInput): Promise<Engine> {
   await init(input === undefined ? undefined : { module_or_path: input });
+  const maxCodeBytes = Limits.maxCodeBytes();
+  const encoder = new TextEncoder();
   return {
     people: { min: Limits.peopleMin(), max: Limits.peopleMax() },
     rounds: { min: Limits.roundsMin(), max: Limits.roundsMax() },
@@ -88,6 +90,8 @@ export async function loadEngine(input?: InitInput): Promise<Engine> {
       return { plan, lottery, planMs, lotteryMs };
     },
     open(code) {
+      // まず UTF-16 の長さで絞り、短い文字列だけ UTF-8 のバイト数を測る。
+      if (code.length > maxCodeBytes || encoder.encode(code).byteLength > maxCodeBytes) return undefined;
       try {
         return toPlan(openCode(code));
       } catch {
@@ -99,9 +103,18 @@ export async function loadEngine(input?: InitInput): Promise<Engine> {
 
 /** その回のその人の卓番号。 */
 export function seatOf(plan: Plan, round: number, person: number): number {
-  const seat = plan.seats[round * plan.people + person];
-  if (seat === undefined) throw new RangeError(`${round + 1} 回目の ${person + 1} 番は卓分けの外`);
-  return seat;
+  if (
+    Number.isInteger(round) &&
+    round >= 0 &&
+    round < plan.rounds &&
+    Number.isInteger(person) &&
+    person >= 0 &&
+    person < plan.people
+  ) {
+    const seat = plan.seats[round * plan.people + person];
+    if (seat !== undefined) return seat;
+  }
+  throw new RangeError(`${round + 1} 回目の ${person + 1} 番は卓分けの外`);
 }
 
 /** 範囲に収める。 */

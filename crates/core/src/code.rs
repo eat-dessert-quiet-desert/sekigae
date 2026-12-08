@@ -4,6 +4,7 @@
 //! 確定した卓分けそのものを持つので、別の端末で開いても探し直さずに同じ表になる。
 //! 開くときは形・版・大きさ・卓の人数の釣り合いを確かめ、1つでも外れたら開かない。
 
+use crate::limits::{PEOPLE_MAX, ROUNDS_MAX};
 use crate::{Error, Plan, Shape};
 
 /// いまの版。形を変えるときは上げ、古い版を開けるかを決める。
@@ -11,6 +12,8 @@ pub const VERSION: &str = "1";
 const RADIX: u32 = 36;
 /// 人数・卓数・回数の桁数の上限（どれも2桁に収まる）。
 const NUMBER_DIGITS_MAX: usize = 2;
+/// v1 の最大バイト数。版・4個の区切り・3個の数値・全席の卓番号。
+pub const MAX_CODE_BYTES: usize = VERSION.len() + 4 + 3 * NUMBER_DIGITS_MAX + PEOPLE_MAX * ROUNDS_MAX;
 
 /// 卓分けを文字列にする。
 ///
@@ -34,14 +37,23 @@ pub fn encode(plan: &Plan) -> String {
 ///
 /// 形が違う・版が違う・大きさが範囲の外・卓番号の並びが卓分けとして成り立たない、のどれか。
 pub fn decode(code: &str) -> Result<Plan, Error> {
-    let parts: Vec<&str> = code.split('.').collect();
-    let [version, people, tables, rounds, seats] = parts.as_slice() else {
+    if code.len() > MAX_CODE_BYTES {
+        return Err(Error::Malformed);
+    }
+    let mut fields = code.split('.');
+    let [Some(version), Some(people), Some(tables), Some(rounds), Some(seats), None] =
+        std::array::from_fn(|_| fields.next())
+    else {
         return Err(Error::Malformed);
     };
-    if *version != VERSION {
+    if version != VERSION {
         return Err(Error::Version);
     }
     let shape = Shape::new(number(people)?, number(tables)?, number(rounds)?)?;
+    let expected = shape.people() * shape.rounds();
+    if seats.len() != expected {
+        return Err(Error::SeatsLength { expected, actual: seats.len() });
+    }
     let seats = seats
         .chars()
         .map(|c| {
@@ -74,6 +86,19 @@ mod tests {
         let code = encode(&plan());
         assert_eq!(code, "1.4.2.3.001101010110");
         assert_eq!(decode(&code), Ok(plan()));
+    }
+
+    #[test]
+    fn 最長の卓分けは開き_バイト数を超えたら座席を読む前に断る() {
+        use crate::limits::TABLES_MAX;
+        let shape = Shape::new(PEOPLE_MAX, TABLES_MAX, ROUNDS_MAX).unwrap();
+        let plan = crate::lottery(shape, 0);
+        let code = encode(&plan);
+        assert_eq!(code.len(), MAX_CODE_BYTES);
+        assert_eq!(decode(&code), Ok(plan));
+        assert_eq!(decode(&format!("{code}0")), Err(Error::Malformed));
+        // 長さは座席の変換より先に検証する。
+        assert_eq!(decode("1.4.2.2.?"), Err(Error::SeatsLength { expected: 8, actual: 1 }));
     }
 
     #[test]
