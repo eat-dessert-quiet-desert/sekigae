@@ -59,7 +59,10 @@ path="${path%/}"
 # worktree の中から「本体」のつもりで自分の頂点を渡したときに、登録済みの worktree として消してしまう。
 main=$(wt_main_root "${path}" 2>/dev/null || wt_main_root "$PWD") || exit 1
 
-registered=$(git -C "$main" worktree list --porcelain | sed -n 's/^worktree //p')
+registered=$(git -C "$main" worktree list --porcelain | sed -n 's/^worktree //p') || {
+  say "worktree の登録を確認できないので片づけない"
+  exit 1
+}
 printf '%s\n' "$registered" | grep -qxF "$path" || {
   say "${path} は worktree として登録されていない（\`git worktree list\` で確かめる）"
   exit 1
@@ -85,11 +88,10 @@ esac
 # 1. dev サーバー（cwd がこの worktree の中のものだけ。ポートは持ち主の証明にならない）。
 bash "$HERE/../dev-stop.sh" --root "$path" >&2 || true
 
-# 2. まだ中で動いているプロセスがあれば消さない。消すと動いている側はファイルを見失って黙って止まる。
+# 2. 使用中のプロセス・手元のメモや設定・変更があれば残す。dry-run と同じ確認を削除直前にも行う。
 sleep 1
-busy=$(wt_busy_pids "$path" "$$")
-if [ -n "$busy" ]; then
-  say "${path} の中でまだプロセスが動いているので残した（PID: $(printf '%s' "$busy" | tr '\n' ' ')）。終わってからやり直す"
+if ! reason=$(wt_check_removable "$path"); then
+  say "${path} を残した（${reason}）"
   exit 1
 fi
 

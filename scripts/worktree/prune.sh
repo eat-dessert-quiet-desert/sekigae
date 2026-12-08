@@ -13,6 +13,7 @@
 #   4. worktree があるなら、中で動いているプロセスが無い（dev サーバー・開いたままのセッションやターミナル）
 #   5. worktree があるなら、未コミットの変更も追跡外のファイルも無い（git worktree remove が断る形。
 #      **remove.sh に任せず、ここで先に見る**。任せると dry-run が「消す予定」と出し、実際は消えない）
+#      Git が無視する手元のメモ・設定も保護し、状態を確認できないときは残す。
 # main とメインの作業場所で開いているブランチには触らない。release/* のような途中の統合ブランチも同じ条件で消す
 # （対象外にしていたら、main へ出し終えた release の worktree が溜まり続けた。作業中の release は main 向けの PR が
 # マージされていない＝1 を満たさないので残る）。origin のブランチは消さない。
@@ -69,7 +70,10 @@ fi
 # ディレクトリを手で消した worktree の登録だけを落とす（残っているとブランチを消せない）。
 $dry_run || g worktree prune
 
-protect=$(g branch --show-current)
+protect=$(g branch --show-current) || {
+  say "使用中のブランチを確認できないので片づけない"
+  exit 1
+}
 candidates=$(g for-each-ref --format='%(refname:short)' refs/heads/ |
   grep -v -x -F main | grep -v -x -F "${protect:-(detached)}" || true)
 [ -n "$candidates" ] || exit 0
@@ -112,7 +116,10 @@ flush || {
 # いま worktree が持っているブランチ（`<ブランチ><TAB><パス>`）。
 worktrees=$(g worktree list --porcelain | awk '
   /^worktree / { path = substr($0, 10) }
-  /^branch refs\/heads\// { print substr($0, 19) "\t" path }')
+  /^branch refs\/heads\// { print substr($0, 19) "\t" path }') || {
+  say "worktree の登録を確認できないので片づけない"
+  exit 1
+}
 
 removed_wt=0
 removed_br=0
@@ -143,21 +150,14 @@ while IFS= read -r b <&3; do
   wt=$(printf '%s\n' "$worktrees" | awk -F'\t' -v b="$b" '$1 == b { print $2; exit }')
   if [ -n "$wt" ]; then
     [ "$wt" != "$main" ] || continue
-    busy=$(wt_busy_pids "$wt" "$$")
-    if [ -n "$busy" ]; then
-      keep "$b" "worktree ${wt} の中でプロセスが動いている（PID: $(printf '%s' "$busy" | tr '\n' ' ')）"
-      continue
-    fi
-    dirty=$(git -C "$wt" status --porcelain 2>/dev/null | head -3 | cut -c4- | tr '\n' ' ')
-    if [ -n "$dirty" ]; then
-      keep "$b" "worktree ${wt} に未コミットの変更か追跡外のファイルがある（${dirty% }…）。要らないと確かめたら人が消す"
+    if ! reason=$(wt_check_removable "$wt"); then
+      keep "$b" "worktree ${wt}: ${reason}"
       continue
     fi
     if $dry_run; then
       say "消す予定: worktree ${wt}"
     else
-      bash "$HERE/remove.sh" "$wt" >&2
-      if g worktree list --porcelain | grep -qxF "worktree $wt"; then
+      if ! bash "$HERE/remove.sh" "$wt" >&2; then
         keep "$b" "worktree ${wt} を消せなかった（理由は上の wt:rm）"
         continue
       fi

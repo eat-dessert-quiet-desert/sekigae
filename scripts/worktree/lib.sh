@@ -12,6 +12,7 @@
 #   wt_is_linked <作業ツリー>     … それが（本体ではなく）追加の worktree なら 0
 #   wt_parse_name <名前>          … `種類|番号|slug|ディレクトリ名`（番号の無い名前は種類 wt）
 #   wt_busy_pids <パス> [<除くPID>] … cwd がその中にあるプロセスの PID（1行1つ）
+#   wt_check_removable <パス>      … プロセスと手元のファイルを確かめ、残す必要があれば理由を出して非ゼロを返す
 #   wt_owns <作業場所> <cwd>      … その cwd がその作業場所のものなら 0（中にある別の worktree は除く）
 #   wt_dev_pids <作業場所>        … この作業場所で動いている dev サーバー（vite・wrangler）の PID（1行1つ）
 #
@@ -89,11 +90,43 @@ wt_parse_name() {
 
 # cwd がその worktree の中にあるプロセス（テストの実行中・push の品質ゲート・dev サーバー・開いたままの
 # セッションやターミナル）。消す側が同じ判定で「使われている」を見る。
-wt_busy_pids() {
+wt_busy_pids() (
+  set -o pipefail
   local path="$1" me="${2:-$$}"
   lsof -nP -d cwd -Fpn 2>/dev/null | awk -v p="$path" -v me="$me" '
     /^p/ { pid = substr($0, 2) }
     /^n/ { n = substr($0, 2); if ((n == p || index(n, p "/") == 1) && pid != me) print pid }' | sort -u
+)
+
+wt_check_removable() {
+  local path="$1" busy protected dirty
+  if ! busy=$(wt_busy_pids "$path" "$$"); then
+    echo "プロセスの使用状況を確認できない"
+    return 1
+  fi
+  if [ -n "$busy" ]; then
+    printf '中でプロセスが動いている（PID: %s）\n' "${busy//$'\n'/ }"
+    return 1
+  fi
+
+  # 除外規則を適用せず、保護する置き場の追跡外ファイルだけを調べる。メモの名前や中身は表示しない。
+  if ! protected=$(git -C "$path" ls-files --others -- personal-memos .env '.env.*' .claude/settings.local.json 2>&1); then
+    echo "手元のメモと設定を確認できない"
+    return 1
+  fi
+  if [ -n "$protected" ]; then
+    echo "手元のメモか設定がある"
+    return 1
+  fi
+  if ! dirty=$(git -C "$path" status --porcelain --untracked-files=normal 2>&1); then
+    echo "Git の状態を確認できない"
+    return 1
+  fi
+  if [ -n "$dirty" ]; then
+    printf '未コミットの変更か追跡外のファイルがある（%s）\n' "${dirty%%$'\n'*}"
+    return 1
+  fi
+  return 0
 }
 
 # cwd がその作業場所のものか（dev サーバーの停止が kill してよい相手か）。
