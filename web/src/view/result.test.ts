@@ -47,8 +47,11 @@ describe("結果（result.ts）", () => {
   it("くじ引きがあれば並べ、共有リンクから開いたとき（無いとき）は自分だけ出す", () => {
     const both = renderStats(plan, { lottery, planMs: 1, lotteryMs: 0.1 });
     expect(both.children.length).toBe(2);
-    expect(both.textContent).toContain(String(lottery.repeatedPairs));
-    expect(renderStats(plan).children.length).toBe(1);
+    expect(both.children[0]?.textContent).toContain(`卓分けの重複ペア${plan.repeatedPairs}組`);
+    expect(both.children[1]?.textContent).toContain(`くじ引きの重複ペア${lottery.repeatedPairs}組`);
+    const shared = renderStats(plan);
+    expect(shared.children.length).toBe(1);
+    expect(shared.textContent).toBe(`重複ペア${plan.repeatedPairs}組`);
   });
 
   it("切り替えは押している方を aria-pressed で示す", () => {

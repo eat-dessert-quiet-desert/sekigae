@@ -53,15 +53,28 @@ pub fn score(plan: &Plan) -> Score {
 
 /// [`Score::cost`] がこれより小さくなる卓分けは無い、という下限。
 ///
-/// 同卓の延べ回数（1回のペア数 × 回数）を全ペアへできるだけ均等に配ったときの値。
-/// 実際にこの値に届く卓分けがあるとは限らない（届けば探索をそこで止める）。
+/// 同卓の延べ回数を全ペアに均等に配る制約と、2回とも同卓するペアが各回の組に生じる制約を使う。
 #[must_use]
 pub fn lower_bound(shape: Shape) -> u32 {
-    let total = shape.pairs_per_round() * shape.rounds();
-    let pairs = shape.all_pairs();
-    let (each, extra) = (total / pairs, total % pairs);
-    let c2 = |m: usize| m * m.saturating_sub(1) / 2;
-    ((pairs - extra) * c2(each) + extra * c2(each + 1)) as u32
+    let by_pair = balanced_pair_count(shape.pairs_per_round() * shape.rounds(), shape.all_pairs());
+    // ある2回に座る卓の組は 卓数² 通り。同じ組の2人は、この回の組について cost にちょうど1を足す。
+    let by_round_pair = choose_two(shape.rounds()) * balanced_pair_count(shape.people(), shape.tables().pow(2));
+    by_pair.max(by_round_pair) as u32
+}
+
+fn choose_two(n: usize) -> usize {
+    n * n.saturating_sub(1) / 2
+}
+
+fn balanced_pair_count(total: usize, groups: usize) -> usize {
+    let (each, extra) = (total / groups, total % groups);
+    (groups - extra) * choose_two(each) + extra * choose_two(each + 1)
+}
+
+/// (重複ペア数, cost) の下限。1組が cost に足せるのは最大でも全回同卓したときの C(回数, 2)。
+pub(crate) fn result_lower_bound(shape: Shape) -> (u32, u32) {
+    let cost = lower_bound(shape);
+    (cost.div_ceil(choose_two(shape.rounds()) as u32), cost)
 }
 
 #[cfg(test)]
@@ -86,10 +99,11 @@ mod tests {
     }
 
     #[test]
-    fn 下限は同卓の延べ回数を均等に配った値() {
-        // 6人・2卓・3回: 1回のペア数 6、延べ 18 を 15 ペアへ → 12 ペアが1回・3ペアが2回 → 3。
-        assert_eq!(lower_bound(Shape::new(6, 2, 3).unwrap()), 3);
-        // 12人・3卓・3回: 延べ 54 ≤ 66 なので 0。
-        assert_eq!(lower_bound(Shape::new(12, 3, 3).unwrap()), 0);
+    fn 下限は同卓の延べ回数と各回の卓の組み合わせの両方で制約される() {
+        // 4人・2卓・6回: 延べ12回を6ペアへ分けると、全ペアが2回ずつで cost は6。
+        assert_eq!(lower_bound(Shape::new(4, 2, 6).unwrap()), 6);
+        // 2 回分の卓番号の組は 9 通り。12 人を分けると各回の組に少なくとも 3 組の重複がある。
+        assert_eq!(lower_bound(Shape::new(12, 3, 3).unwrap()), 9);
+        assert_eq!(result_lower_bound(Shape::new(60, 2, 2).unwrap()), (420, 420));
     }
 }
