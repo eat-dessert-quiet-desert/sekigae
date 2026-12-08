@@ -5,14 +5,14 @@
  * - Node のメジャー版が違えば、工程を起こす前に落ちる
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CHILD_TIMEOUT_MS, childEnv } from "./lib/child-env.ts";
 import { REPO_ROOT } from "./lib/sources.ts";
 
-const TMP = mkdtempSync(join(tmpdir(), "sekigae-gate-test-"));
+const TMP = mkdtempSync(join(tmpdir(), "sekigae-gate test-"));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 const bash = (script: string, env: Record<string, string> = {}) =>
@@ -27,7 +27,6 @@ describe("step（scripts/lib/gate-step.sh）", () => {
   it("前の工程が落ちて最後が通るレーンは非0で終わり、呼ぶ側の変数を書き換えない", () => {
     const r = bash(
       [
-        `LOGDIR=${TMP}`,
         ". scripts/lib/gate-step.sh",
         "rc=0; name=keep; start=keep",
         "step first false || rc=1",
@@ -35,6 +34,7 @@ describe("step（scripts/lib/gate-step.sh）", () => {
         'echo "rc=$rc name=$name start=$start"',
         "exit $rc",
       ].join("\n"),
+      { LOGDIR: TMP },
     );
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("rc=1 name=keep start=keep");
@@ -44,14 +44,16 @@ describe("step（scripts/lib/gate-step.sh）", () => {
 });
 
 describe("Node の版の検査（scripts/lib/gate-node.sh）", () => {
-  const fakeNode = (version: string) => {
+  const fakeNode = () => {
     const dir = mkdtempSync(join(TMP, "node-"));
-    writeFileSync(join(dir, "node"), `#!/bin/sh\necho ${version}\n`);
-    chmodSync(join(dir, "node"), 0o755);
+    writeFileSync(join(dir, "node"), '#!/bin/sh\necho "$FIXTURE_NODE_VERSION"\n', { mode: 0o755 });
     return dir;
   };
   const check = (version: string) =>
-    bash(". scripts/lib/gate-node.sh; check_node_major .nvmrc", { PATH: `${fakeNode(version)}:/usr/bin:/bin` });
+    bash(". scripts/lib/gate-node.sh; check_node_major .nvmrc", {
+      PATH: `${fakeNode()}:/usr/bin:/bin`,
+      FIXTURE_NODE_VERSION: version,
+    });
   const want = readFileSync(join(REPO_ROOT, ".nvmrc"), "utf8").trim();
 
   it("メジャー版が違えば落ちる", () => {

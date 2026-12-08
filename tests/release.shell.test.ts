@@ -8,10 +8,10 @@
  * pnpm と wrangler は偽物にし、呼ばれたかどうかと引数を記録して確かめる。値は出力しない。
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { CHILD_TIMEOUT_MS, childEnv } from "./lib/child-env.ts";
 import { REPO_ROOT } from "./lib/sources.ts";
 
@@ -21,6 +21,7 @@ const NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CF_ACCOUNT_ID"]
 
 function release(env: Record<string, string>, files: Record<string, string> = {}) {
   const root = mkdtempSync(join(tmpdir(), "sekigae-release-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "scripts"));
   copyFileSync(join(REPO_ROOT, "scripts/release.sh"), join(root, "scripts/release.sh"));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);

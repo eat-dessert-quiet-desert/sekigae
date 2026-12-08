@@ -6,14 +6,17 @@
  * GitHub には繋がない。gh は PR の一覧を返すだけの偽物にする。
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { childEnv } from "./lib/child-env.ts";
 import { REPO_ROOT } from "./lib/sources.ts";
 
-const LIB = join(REPO_ROOT, "scripts/worktree/lib.sh");
+const LIB_DRIVER = "tests/fixtures/worktree-lib.sh";
+const TMP = realpathSync(mkdtempSync(join(tmpdir(), "sekigae-worktree-test-")));
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 const REMOVE = join(REPO_ROOT, "scripts/worktree/remove.sh");
 const PRUNE = join(REPO_ROOT, "scripts/worktree/prune.sh");
 const DEV_STOP = join(REPO_ROOT, "scripts/dev-stop.sh");
@@ -31,7 +34,8 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function lib(fn: string, ...args: string[]): string {
-  return execFileSync("bash", ["-c", `. "$0"; ${fn} "$@"`, LIB, ...args], {
+  return execFileSync("bash", [LIB_DRIVER, fn, ...args], {
+    cwd: REPO_ROOT,
     env: childEnv(),
     encoding: "utf8",
     timeout: SCRIPT_TIMEOUT,
@@ -45,7 +49,7 @@ function inDir(cwd: string, cmd: string, args: string[], extra: Record<string, s
 
 /** 本体と、追加の worktree（feat/1-trial）を1つ作る。 */
 function repoWithWorktree(name = "1-trial", branch = "feat/1-trial") {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "sekigae-wt-")));
+  const base = mkdtempSync(join(TMP, "repo-"));
   const main = join(base, "app");
   execFileSync("git", ["init", "-q", "-b", "main", main], { env: childEnv(), timeout: SCRIPT_TIMEOUT });
   writeFileSync(join(main, "README.md"), "x\n");
@@ -65,6 +69,15 @@ function addWorktree(main: string, name: string, branch: string): string {
   return wt;
 }
 
+/** テスト途中に失敗しても、子を終了させてからスイートの一時領域を消す。 */
+function stopAfterTest(child: ChildProcess) {
+  const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  onTestFinished(async () => {
+    child.kill();
+    await closed;
+  });
+}
+
 describe("名前から決まるもの（lib.sh）", () => {
   it("名前の形からブランチの種類・番号・ディレクトリ名を決める", () => {
     expect(lib("wt_parse_name", "12-some-task")).toBe("feat|12|some-task|12-some-task");
@@ -77,17 +90,7 @@ describe("名前から決まるもの（lib.sh）", () => {
   });
 
   it("呼び出し側の IFS が `|` でも、種類付きの名前を分けられる（create.sh の読み方）", () => {
-    const read = (name: string) =>
-      execFileSync(
-        "bash",
-        [
-          "-c",
-          `. "$0"; IFS='|' read -r kind number slug dir <<<"$(wt_parse_name "$1")"; echo "$kind/$number-$slug $dir"`,
-          LIB,
-          name,
-        ],
-        { env: childEnv(), encoding: "utf8", timeout: SCRIPT_TIMEOUT },
-      ).trim();
+    const read = (name: string) => lib("read-name", name);
     expect(read("chore-6-bump-rust")).toBe("chore/6-bump-rust 6-bump-rust");
     expect(read("fix/7-wt-kind-name")).toBe("fix/7-wt-kind-name 7-wt-kind-name");
   });
@@ -112,11 +115,7 @@ describe("名前から決まるもの（lib.sh）", () => {
     "wt_owns は、本体から見たときだけ置き場の中を他人として除く",
     () => {
       const { main, wt } = repoWithWorktree();
-      const owns = (root: string, cwd: string) =>
-        spawnSync("bash", ["-c", `. "$0"; wt_owns "$1" "$2"`, LIB, root, cwd], {
-          env: childEnv(),
-          timeout: SCRIPT_TIMEOUT,
-        }).status;
+      const owns = (root: string, cwd: string) => inDir(REPO_ROOT, "bash", [LIB_DRIVER, "wt_owns", root, cwd]).status;
       expect(owns(main, join(main, "web"))).toBe(0);
       expect(owns(main, join(wt, "web"))).toBe(1);
       expect(owns(wt, join(wt, "web"))).toBe(0);
@@ -148,16 +147,13 @@ describe("片づけ（remove.sh）", () => {
     async () => {
       const { main, wt } = repoWithWorktree();
       const child = spawn("sleep", ["30"], { cwd: wt, stdio: "ignore", env: childEnv() });
-      try {
-        await new Promise((r) => child.once("spawn", r));
-        const r = rm(main, wt);
-        expect(r.status).not.toBe(0);
-        expect(r.stderr).toContain("プロセスが動いている");
-        expect(r.stderr).toContain(String(child.pid));
-        expect(existsSync(wt)).toBe(true);
-      } finally {
-        child.kill();
-      }
+      stopAfterTest(child);
+      await once(child, "spawn");
+      const r = rm(main, wt);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("プロセスが動いている");
+      expect(r.stderr).toContain(String(child.pid));
+      expect(existsSync(wt)).toBe(true);
     },
     TEST_TIMEOUT,
   );
@@ -231,7 +227,9 @@ describe("dev サーバーの停止（dev-stop.sh）", () => {
       'require("node:net").createServer().listen(0, "127.0.0.1", () => process.stdout.write("up\\n"));\n',
     );
     const child = spawn(process.execPath, [file], { cwd: dir, stdio: ["ignore", "pipe", "ignore"], env: childEnv() });
+    stopAfterTest(child);
     await new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
       child.stdout?.once("data", () => resolve());
       child.once("exit", () => reject(new Error(`${script} が listen する前に終わった`)));
     });
@@ -247,16 +245,11 @@ describe("dev サーバーの停止（dev-stop.sh）", () => {
       const { wt } = repoWithWorktree();
       const vite = await listener(wt, "node_modules/vite/bin/vite.js");
       const other = await listener(wt, "agent-session.cjs");
-      try {
-        const r = inDir(wt, "bash", [DEV_STOP, "--root", wt]);
-        expect(r.status).toBe(0);
-        expect(r.stdout).toContain(`PID ${vite.pid} を止めた`);
-        await exited(vite);
-        expect(alive(other)).toBe(true);
-      } finally {
-        vite.kill();
-        other.kill();
-      }
+      const r = inDir(wt, "bash", [DEV_STOP, "--root", wt]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(`PID ${vite.pid} を止めた`);
+      await exited(vite);
+      expect(alive(other)).toBe(true);
     },
     TEST_TIMEOUT,
   );
@@ -266,14 +259,10 @@ describe("dev サーバーの停止（dev-stop.sh）", () => {
     async () => {
       const { main, wt } = repoWithWorktree();
       const vite = await listener(wt, "node_modules/vite/bin/vite.js");
-      try {
-        const r = inDir(main, "bash", [DEV_STOP, "--root", main]);
-        expect(r.status).toBe(0);
-        expect(r.stdout).toContain("動いていない");
-        expect(alive(vite)).toBe(true);
-      } finally {
-        vite.kill();
-      }
+      const r = inDir(main, "bash", [DEV_STOP, "--root", main]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("動いていない");
+      expect(alive(vite)).toBe(true);
     },
     TEST_TIMEOUT,
   );
@@ -295,7 +284,6 @@ describe("マージ済みの片づけ（prune.sh）", () => {
 
   function removalFixture() {
     const { main, wt } = repoWithWorktree();
-    onTestFinished(() => rmSync(dirname(main), { recursive: true, force: true }));
     const prs = [{ branch: "feat/1-trial", oid: git(main, "rev-parse", "feat/1-trial") }];
     const expectKept = (reason: string, extra: Record<string, string> = {}) => {
       for (const args of [["--dry-run"], []]) {
@@ -466,9 +454,12 @@ describe("post-merge", () => {
       mkdirSync(join(main, "scripts", "worktree"), { recursive: true });
       writeFileSync(join(main, "scripts", "worktree", "prune.sh"), "sleep 3\necho slow-prune-done\n");
       const started = Date.now();
-      expect(hook(main).status).toBe(0);
-      expect(Date.now() - started).toBeLessThan(2000);
-      expect(await waitFor(main, "slow-prune-done")).toContain("slow-prune-done");
+      const result = hook(main);
+      const elapsed = Date.now() - started;
+      const output = await waitFor(main, "slow-prune-done");
+      expect(result.status).toBe(0);
+      expect(elapsed).toBeLessThan(2000);
+      expect(output).toContain("slow-prune-done");
     },
     TEST_TIMEOUT,
   );
