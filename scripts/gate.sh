@@ -5,7 +5,7 @@
 # ## レーン（並列）
 #
 #   A 計算（crates/）: rust:fmt → rust:clippy → rust:test（target/ を使う）
-#   B 画面（web/）   : web:wasm → web:typecheck → lint → web:test → web:build
+#   B 画面（web/）   : web:wasm → web:typecheck → lint → web:test → web:build → web:dist
 #                      最初に計算を WebAssembly に組む（target/wasm を使うので A とロックを取り合わない）。
 #                      画面の型・lint・テスト・ビルドはその出力（web/src/wasm/）を読むので、この順で回す
 #   C 道具           : typecheck → test → test:shell（フック・worktree・ゲートのスクリプトと走査テスト）
@@ -109,7 +109,11 @@ lane_web() {
     step web:typecheck pnpm run typecheck:web || rc=1
     step lint pnpm run lint ${CACHE[@]+"${CACHE[@]}"} || rc=1
     step web:test pnpm run test:web || rc=1
-    step web:build pnpm exec vite build || rc=1
+    if step web:build pnpm exec vite build; then
+      step web:dist pnpm run test:dist || rc=1
+    else
+      rc=1
+    fi
   else
     rc=1
   fi
