@@ -5,7 +5,7 @@
 #   skill → `.agents/skills`（`.claude/skills` へのシンボリックリンク）
 #   Bash の deny / ask → `.codex/rules/claude-permissions.rules`（真実源は `.claude/settings.json`。突き合わせはテスト）
 #   hook → `.codex/hooks.json` → `.codex/hooks/claude-hooks.sh` が `.claude/settings.json` の hooks を流す
-# ここに置くのは、Claude Code 向けの書き方を Codex で読み替えるための指示だけ（Claude Code には載らない）。
+# Codex 向けの読み替えと、画面確認に使う MCP サーバーをこのプロジェクトに登録する。
 
 developer_instructions = '''
 このリポジトリの指示（AGENTS.md）と skill は Claude Code 向けに書かれている。Codex では次のように読み替えて、同じように従う。
@@ -21,3 +21,12 @@ developer_instructions = '''
 - `.claude/settings.json` の deny / ask と hook は Codex にも効かせてある。止められたら回避策を探さず、理由に従う（必要なら人に頼む）。
 - `.claude/rules/*.md`（触るパスごとの規約）は hook がファイルを触った時点で載せる。編集するファイルの規約がまだ載っていなければ、そのパスに当たる `paths:` を持つ規約を自分で開いて読む。
 '''
+
+[mcp_servers.playwright]
+command = "npx"
+args = [
+  "--yes", "@playwright/mcp@0.0.83",
+  "--browser", "chromium", "--headless", "--isolated",
+  "--image-responses", "omit", "--snapshot-mode", "none",
+]
+startup_timeout_sec = 60
