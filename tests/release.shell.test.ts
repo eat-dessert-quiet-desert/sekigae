@@ -16,7 +16,7 @@ import { CHILD_TIMEOUT_MS, childEnv } from "./lib/child-env.ts";
 import { REPO_ROOT } from "./lib/sources.ts";
 
 const TOKEN = "fixture-token-must-never-be-printed";
-const ACCOUNT = "fixture-account-id";
+const ACCOUNT = "a".repeat(32);
 const NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CF_ACCOUNT_ID"] as const;
 
 function release(env: Record<string, string>, files: Record<string, string> = {}) {
@@ -28,7 +28,11 @@ function release(env: Record<string, string>, files: Record<string, string> = {}
   mkdirSync(bin);
   const log = join(root, "calls.log");
   for (const name of ["pnpm", "wrangler"]) {
-    writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n`, { mode: 0o755 });
+    const check =
+      name === "pnpm"
+        ? 'printf "CLOUDFLARE_ACCOUNT_ID=%s\\n" "$OTHER_ACCOUNT" > .env.local'
+        : '[ "$CLOUDFLARE_ACCOUNT_ID" = "$EXPECTED_ACCOUNT" ] || exit 9';
+    writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> "$CALL_LOG"\n${check}\n`, { mode: 0o755 });
   }
   // 手元のシェルにある値を持ち込まない。空文字で上書きすると .env の値より勝つので、`env -u` で消す。
   const unset = NAMES.filter((name) => !(name in env)).flatMap((name) => ["-u", name]);
@@ -36,7 +40,13 @@ function release(env: Record<string, string>, files: Record<string, string> = {}
     cwd: root,
     encoding: "utf8",
     timeout: CHILD_TIMEOUT_MS,
-    env: childEnv({ PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, ...env }),
+    env: childEnv({
+      CALL_LOG: log,
+      EXPECTED_ACCOUNT: ACCOUNT,
+      OTHER_ACCOUNT: "b".repeat(32),
+      PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      ...env,
+    }),
   });
   const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
   return { status: r.status, output: r.stdout + r.stderr, calls };
@@ -45,6 +55,7 @@ function release(env: Record<string, string>, files: Record<string, string> = {}
 describe("公開（scripts/release.sh）", () => {
   it.each([
     ["どちらも無い", {}, {}],
+    ["形式が不正", { CLOUDFLARE_ACCOUNT_ID: "invalid" }, {}],
     ["トークンだけ", { CLOUDFLARE_API_TOKEN: TOKEN }, {}],
     ["アカウント ID が空", { CLOUDFLARE_ACCOUNT_ID: "" }, {}],
     ["トークンだけを .env に置いた", {}, { ".env": `CLOUDFLARE_API_TOKEN=${TOKEN}\n` }],
@@ -58,6 +69,12 @@ describe("公開（scripts/release.sh）", () => {
 
   it.each([
     ["環境変数にアカウント ID だけ", { CLOUDFLARE_ACCOUNT_ID: ACCOUNT }, {}],
+    ["シェルが優先", { CLOUDFLARE_ACCOUNT_ID: ACCOUNT }, { ".env.local": "CLOUDFLARE_ACCOUNT_ID=invalid" }],
+    [
+      ".env.local が優先",
+      {},
+      { ".env": "CLOUDFLARE_ACCOUNT_ID=invalid", ".env.local": `CLOUDFLARE_ACCOUNT_ID=${ACCOUNT}` },
+    ],
     ["環境変数に両方", { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_API_TOKEN: TOKEN }, {}],
     ["アカウント ID を .env に置いた", {}, { ".env": `CLOUDFLARE_ACCOUNT_ID=${ACCOUNT}\n` }],
     ["両方を .env に置いた", {}, { ".env": `CLOUDFLARE_ACCOUNT_ID=${ACCOUNT}\nCLOUDFLARE_API_TOKEN=${TOKEN}\n` }],
