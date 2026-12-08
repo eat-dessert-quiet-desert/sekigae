@@ -32,7 +32,7 @@ sekigae は、交流会の「次の卓分け」を作る道具。幹事が人数
 - 作業は issue から始める（skill `start`）。TODO・残課題はコードや docs に書かず issue にする。
 - 作業はタスクごとの worktree で行い、本体のクローンは `main` のまま置く。作るのは `EnterWorktree`（Codex は `pnpm wt:new`）、消すのは `pnpm wt:rm`。
 - 後片づけは自分の worktree の分だけ。dev サーバーは `pnpm dev:stop` で止め、`pkill`・`killall` は使わない。
-- 指示の置き場を足す・直すときは skill `claude-config`。理由は `docs/README.md` の索引から引く。
+- 決まりはリポジトリに書き（置き場は skill `claude-config`）、メモリはこのマシン限定か公開できないことだけ。理由は `docs/README.md` の索引から引く。
 - 調べ物や機械作業を手分けするときは skill `delegate`。
 
 ## ブランチと PR
@@ -52,7 +52,7 @@ sekigae は、交流会の「次の卓分け」を作る道具。幹事が人数
 ## git と GitHub の操作
 
 - `git config` の書き込み・`git stash`・remote の書き換えをしない（`.git` は全 worktree で共有。名前・メール・push 先はフォルダ別の設定で決まっている）。
-- `gh` は、このフォルダで起動したシェルで実行する。他のフォルダへ `cd` してから `gh` や `git push` を実行しない。
+- `gh`・`git push` は、このフォルダで起動したシェルで、他のフォルダへ `cd` せずに実行する。
 
 ## 触る場所で出し分けている規約
 
