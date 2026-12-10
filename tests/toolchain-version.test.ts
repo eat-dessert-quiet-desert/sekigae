@@ -3,7 +3,7 @@
  *
  * - Rust: rust-toolchain.toml の channel。Cargo.toml の rust-version はその「メジャー.マイナー」
  * - wasm-bindgen の CLI: Cargo.lock の wasm-bindgen と同じ版（違うと出力を読めない）。CI は版を書かずに Cargo.lock から取る
- * - Node: package.json の devEngines.runtime。.nvmrc と engines はそれと同じメジャー
+ * - Node: package.json の devEngines.runtime。engines は同じ範囲、.nvmrc はそのメジャー
  */
 import { describe, expect, it } from "vitest";
 import { readSource } from "./lib/sources.ts";
@@ -32,23 +32,23 @@ describe("道具の版", () => {
     expect(ci).not.toMatch(/wasm-bindgen-cli[^\n]*\d+\.\d+\.\d+/);
   });
 
-  it(".nvmrc と engines は devEngines.runtime と同じメジャー", () => {
+  it("engines と devEngines.runtime は同じ最低修正版を持ち、.nvmrc のメジャーに収まる", () => {
     const pkg = JSON.parse(readSource("package.json")) as {
       engines: { node: string };
       devEngines: { runtime: { version: string } };
     };
-    const major = pkg.devEngines.runtime.version.split(".")[0];
-    expect(readSource(".nvmrc").trim()).toBe(major);
-    expect(pkg.engines.node).toBe(`>=${major} <${Number(major) + 1}`);
+    const major = readSource(".nvmrc").trim();
+    expect(major).toMatch(/^\d+$/);
+    expect(pkg.devEngines.runtime.version).toMatch(new RegExp(`^\\^${major}\\.\\d+\\.\\d+$`));
+    expect(pkg.engines.node).toBe(pkg.devEngines.runtime.version);
   });
 
   it("版を留めている npm の依存は、Dependabot のメジャー更新から外してある", () => {
     const pkg = JSON.parse(readSource("package.json")) as {
-      devEngines: { runtime: { version: string } };
       devDependencies: Record<string, string>;
     };
     // @types/node は Node の版に、typescript は 6.0（docs/testing.md「決めたこと」）に留める。
-    const nodeMajor = pkg.devEngines.runtime.version.split(".")[0];
+    const nodeMajor = readSource(".nvmrc").trim();
     expect(pkg.devDependencies["@types/node"]).toMatch(new RegExp(`^\\^${nodeMajor}\\.`));
     expect(pkg.devDependencies["typescript"]).toMatch(/^~6\.0\./);
 
