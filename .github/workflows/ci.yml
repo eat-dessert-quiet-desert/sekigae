@@ -22,7 +22,8 @@ name: CI
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    # draft でも同じコミットを検査するので、レビュー待ちに切り替えたときの再実行は不要。
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
 
@@ -69,12 +70,9 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - name: wasm-bindgen の版（Cargo.lock から）
-        id: wasm-bindgen
-        run: echo "version=$(bash scripts/lib/wasm-bindgen-version.sh)" >> "$GITHUB_OUTPUT"
-
-      # crates.io の依存と、Rust のビルドの出力（target/。wasm は target/wasm）を持ち越す。
+      # 同じ PR の次の更新に備えて依存とビルド出力を保存する。キューの一時ブランチは次の木から参照できない。
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'merge_group'
         with:
           path: |
             ~/.cargo/registry/index
@@ -84,18 +82,16 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
-      # wasm-bindgen の CLI は Cargo.lock と同じ版でないと出力を読めない。版ごとに組んだものを持ち越す。
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: wasm-bindgen-cache
-        with:
-          path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-${{ steps.wasm-bindgen.outputs.version }}
-
-      - name: wasm-bindgen の CLI を入れる
-        if: steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
+      - name: Cargo.lock と同じ版の wasm-bindgen CLI を検証して入れる
         env:
-          WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen.outputs.version }}
-        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(bash scripts/lib/wasm-bindgen-version.sh)
+          package="wasm-bindgen-$version-x86_64-unknown-linux-musl"
+          archive="$RUNNER_TEMP/$package.tar.gz"
+          gh release download "$version" --repo wasm-bindgen/wasm-bindgen --pattern "$package.tar.gz" --output "$archive"
+          gh release verify-asset "$version" "$archive" --repo wasm-bindgen/wasm-bindgen
+          tar -xzf "$archive" -C "$HOME/.cargo/bin" --strip-components=1 "$package/wasm-bindgen"
 
       - name: 配信用の検査に使う Chromium を用意する
         run: pnpm exec playwright install --with-deps --only-shell chromium
