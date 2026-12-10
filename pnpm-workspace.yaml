@@ -1,6 +1,9 @@
 # 入れてから install のスクリプトを走らせてよい依存（それ以外のスクリプトは走らせない）。
-onlyBuiltDependencies:
-  - esbuild
-  - workerd
+allowBuilds:
+  esbuild: true
+  workerd: true
 # 公開されて1日（分で書く）たっていない版は入れない。乗っ取られた版が公開直後に取り下げられる時間を待つ。
 minimumReleaseAge: 1440
+# Wrangler とその依存が固定する undici を、7 系のセキュリティ修正版に揃える。
+overrides:
+  "undici@>=7 <7.30.4": 7.30.5
